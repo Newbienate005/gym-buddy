@@ -240,6 +240,7 @@ function renderWorkout() {
     <article class="ex ${done.length >= n ? "full" : ""}" id="ex${bi}">
       <p class="kicker">${esc(L[lid].focus)} · step ${step + 1} of ${L[lid].steps.length}</p>
       <h2>${esc(st.n)}</h2>
+      <div class="demo-wrap">${Demo.svg(st.demo, "Demo of " + st.n)}<ul class="tips">${(st.tips || []).map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>
       <p class="cue">${esc(st.cue)}</p>
       <p class="target">${done.length >= n ? `<span class="check" aria-hidden="true"></span>` : ""}<b>${n} sets</b> of ${r[0]}–${r[1]} ${unitWord(lid)}${prev ? ` <span class="dim">· last time ${prev.map(x => esc(x.val)).join(", ")}</span>` : ""}</p>
       <ol class="sets">${done.map((x, i) => `<li class="${justLogged && justLogged.b === bi && i === done.length - 1 ? "pop" : ""}"><span>Set ${i + 1}</span><b>${esc(x.val)} ${unitWord(lid)}</b><span class="feel f-${esc(x.feel)}">${esc((FEELS.find(f => f.id === x.feel) || FEELS[1]).label)}</span><button class="x" aria-label="Remove set ${i + 1}" data-a="unset" data-b="${bi}" data-i="${i}">×</button></li>`).join("")}</ol>
@@ -301,7 +302,8 @@ function renderMoves() {
   return `<section><h1>Exercise ladders</h1><p class="dim">Each ladder runs from easiest to hardest. The app suggests the next step after two sessions where every set reaches the top of the range. You can also pick a step here.</p></section>
   ${LADDERS.map(l => `<section class="ladder"><h2>${esc(l.focus)} <span class="dim">${esc(l.name)}</span></h2><ol>${l.steps.map((s, i) => `
     <li class="${i === state.steps[l.id] ? "on" : ""}">
-      <div><b>${esc(s.n)}</b> <span class="dim">${(s.range || l.range).join("–")} ${unitWord(l.id)}</span><p class="cue">${esc(s.cue)}</p></div>
+      ${Demo.svg(s.demo, "Demo of " + s.n, i !== state.steps[l.id])}
+      <div class="ltxt"><b>${esc(s.n)}</b> <span class="dim">${(s.range || l.range).join("–")} ${unitWord(l.id)}</span><p class="cue">${esc(s.cue)}</p></div>
       ${i === state.steps[l.id] ? `<span class="tag">Current</span>` : `<button class="ghost" data-a="setstep" data-l="${l.id}" data-i="${i}">Use</button>`}
     </li>`).join("")}</ol></section>`).join("")}
   <section class="note"><h2>No pull-up bar needed</h2><p>Back and biceps run on table rows and towel curls. When you get a bar or train at a park with one, pull-ups and chin-ups can join these ladders in a later version.</p></section>`;
@@ -353,6 +355,7 @@ function render() {
   $("nav").style.setProperty("--i", views.indexOf(view));
   if (entering) { void main.offsetWidth; main.classList.add("enter"); if (key === "today") countUp(); }
   justLogged = null;
+  Demo.run();
   $("#nav-today").textContent = inWorkout ? "Workout" : "Today";
   const wf = $("#wform");
   if (wf) wf.onsubmit = e => {

@@ -78,6 +78,19 @@ button.x{background:none;color:var(--dim);font-size:22px;padding:0;min-width:44p
 .ladder ol li{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
 .ladder ol li.on{border-left:4px solid var(--acc);padding-left:10px}
 .ladder .cue{margin:4px 0 0}
+.ladder ol li{align-items:center}.ladder .ltxt{flex:1}
+.ladder .demo{width:110px;flex:none;margin:0}
+.demo{display:block;width:100%;max-width:380px;margin:4px auto 6px;overflow:visible}
+.demo .floor,.demo .props path{fill:none;stroke:var(--line);stroke-width:4;stroke-linecap:round}
+.demo .fig,.demo .far{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.demo .fig{stroke:var(--acc);stroke-width:9}
+.demo .far{stroke:var(--acc);stroke-width:8;opacity:.35}
+.demo .head{fill:var(--acc)}
+.demo .towel{fill:none;stroke:var(--dim);stroke-width:2.5;stroke-dasharray:4 3}
+.demo-wrap{background:var(--soft);border-radius:16px;padding:10px 12px 12px;margin:8px 0 10px}
+.tips{display:grid;gap:4px;font-size:15px}
+.tips li{padding-left:22px;position:relative}
+.tips li::before{content:"";position:absolute;left:4px;top:.5em;width:9px;height:5px;border:solid var(--ok);border-width:0 0 2.5px 2.5px;transform:rotate(-45deg)}
 .tag{font-size:13px;font-weight:700;background:var(--acc);color:#fff;border-radius:999px;padding:4px 10px;white-space:nowrap}
 .empty{text-align:center;padding:48px 0}
 nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:6}

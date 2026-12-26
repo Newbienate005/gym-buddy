@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gym buddy</title>
+<meta name="claude:search" content="A calisthenics workout log that installs on an Android phone and works offline. You follow a four-day bodyweight routine, log reps or seconds for each set with a rest timer, and move up exercise ladders from easy to hard moves like incline push-ups to archer push-ups. Bold orange and white fitness tracker, similar to a training diary or workout tracker app.">
+<meta name="theme-color" content="#e8431b">
+<meta name="description" content="Calisthenics workout log with exercise ladders, a 4-day routine and a rest timer. Works offline.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top"><span class="logo" aria-hidden="true"></span><b>Gym buddy</b><span class="dim small">Calisthenics log</span></header>
+<main id="main"><p class="dim">Loading…</p></main>
+<div id="rest" class="rest" hidden role="timer" aria-live="off">
+  <span>Rest</span><b id="rest-time">1:30</b>
+  <button id="rest-add" class="ghost">+15 s</button><button id="rest-skip">Skip</button>
+</div>
+<nav>
+  <button data-a="nav" data-v="today" id="nav-today">Today</button>
+  <button data-a="nav" data-v="history">History</button>
+  <button data-a="nav" data-v="moves">Ladders</button>
+  <button data-a="nav" data-v="more">Settings</button>
+</nav>
+<div id="dlg" class="dlg" hidden></div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

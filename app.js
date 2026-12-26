@@ -1,0 +1,441 @@
+{
+const KEY = "gymbuddy.v1";
+const $ = s => document.querySelector(s);
+const esc = v => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const L = Object.fromEntries(LADDERS.map(l => [l.id, l]));
+const D = Object.fromEntries(DAYS.map(d => [d.id, d]));
+
+// ---------- storage ----------
+let canSave = true;
+function blank() {
+  return { v: 1, settings: { rest: 90 }, steps: Object.fromEntries(LADDERS.map(l => [l.id, 0])), sessions: [], weights: [], active: null };
+}
+function normalise(s) {
+  const b = blank();
+  if (!s || typeof s !== "object") return b;
+  s.settings = Object.assign(b.settings, s.settings || {});
+  s.steps = Object.assign(b.steps, s.steps || {});
+  for (const id in s.steps) if (!L[id]) delete s.steps[id]; else s.steps[id] = Math.max(0, Math.min(L[id].steps.length - 1, s.steps[id] | 0));
+  s.sessions = Array.isArray(s.sessions) ? s.sessions.filter(x => x && Array.isArray(x.sets)) : [];
+  s.weights = Array.isArray(s.weights) ? s.weights.filter(w => w && w.date && +w.kg > 0) : [];
+  if (s.active && (!D[s.active.day] || !Array.isArray(s.active.sets))) s.active = null;
+  s.v = 1;
+  return s;
+}
+function load(fallback) {
+  try { const raw = localStorage.getItem(KEY); if (raw) return normalise(JSON.parse(raw)); }
+  catch (e) { canSave = false; }
+  return normalise(fallback);
+}
+let state;
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { canSave = false; }
+}
+
+// ---------- dates ----------
+const pad = n => String(n).padStart(2, "0");
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function weekStart(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); }
+const WEEK = 7 * 864e5;
+const fmtDay = t => new Date(t).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+const mins = ms => { const m = Math.max(1, Math.round(ms / 60000)); return `${m} ${m === 1 ? "minute" : "minutes"}`; };
+
+// ---------- helpers ----------
+const stepOf = (lid, i) => L[lid].steps[i];
+const rangeOf = (lid, i) => stepOf(lid, i).range || L[lid].range;
+const unitWord = lid => L[lid].unit === "secs" ? "sec" : "reps";
+function lastSetsFor(lid, excludeId) {
+  for (let i = state.sessions.length - 1; i >= 0; i--) {
+    const s = state.sessions[i];
+    if (s.id === excludeId) continue;
+    const sets = s.sets.filter(x => x.ex === lid);
+    if (sets.length) return sets;
+  }
+  return null;
+}
+function nextDay() {
+  const last = state.sessions[state.sessions.length - 1];
+  if (!last) return DAYS[0];
+  const i = DAYS.findIndex(d => d.id === last.day);
+  return DAYS[(i + 1) % DAYS.length];
+}
+function streak() {
+  const weeks = new Set(state.sessions.map(s => weekStart(s.end || s.start)));
+  let w = weekStart(Date.now());
+  if (!weeks.has(w)) w -= WEEK;
+  let n = 0;
+  while (weeks.has(w)) { n++; w = weekStart(w - WEEK / 2); }
+  return n;
+}
+const thisWeek = () => state.sessions.filter(s => weekStart(s.end || s.start) === weekStart(Date.now())).length;
+
+// Level-up: the last two sessions at this step had every target set at the top of the range.
+function levelUps(session) {
+  const out = [];
+  for (const [lid, target] of D[session.day].plan) {
+    if (out.some(o => o.lid === lid)) continue;
+    const step = state.steps[lid];
+    if (step >= L[lid].steps.length - 1) continue;
+    const hi = rangeOf(lid, step)[1];
+    let good = 0;
+    for (let i = state.sessions.length - 1; i >= 0 && good < 2; i--) {
+      const sets = state.sessions[i].sets.filter(x => x.ex === lid);
+      if (!sets.length) continue;
+      const at = sets.filter(x => x.step === step);
+      if (at.length < sets.length) break;
+      const need = D[state.sessions[i].day].plan.filter(p => p[0] === lid).reduce((a, p) => a + p[1], 0);
+      if (at.length >= need && at.every(x => x.val >= hi && x.feel !== "hurt")) good++;
+      else break;
+    }
+    if (good >= 2) out.push({ lid, from: step });
+  }
+  return out;
+}
+
+// ---------- rest timer ----------
+let timer = null, audio = null;
+function beep() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(audio.destination);
+    o.start(); o.stop(audio.currentTime + 0.35);
+  } catch (e) {}
+}
+function startRest(sec) {
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {}
+  timer = { end: Date.now() + sec * 1000 };
+  tick();
+}
+function tick() {
+  const bar = $("#rest");
+  if (!timer) { bar.hidden = true; return; }
+  const left = Math.ceil((timer.end - Date.now()) / 1000);
+  if (left <= 0) {
+    timer = null; bar.hidden = true;
+    try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
+    beep();
+    return;
+  }
+  bar.hidden = false;
+  $("#rest-time").textContent = `${Math.floor(left / 60)}:${pad(left % 60)}`;
+  clearTimeout(timer.t);
+  timer.t = setTimeout(tick, 250);
+}
+
+// ---------- dialog ----------
+function dialog(html, onClick) {
+  const d = $("#dlg");
+  d.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
+  d.hidden = false;
+  d.onclick = e => {
+    if (e.target === d) { d.hidden = true; return; }
+    const b = e.target.closest("[data-a]");
+    if (b && onClick(b.dataset.a, b) !== false) d.hidden = true;
+  };
+  d.querySelector("button")?.focus();
+}
+
+// ---------- views ----------
+let view = "today";
+const views = ["today", "history", "moves", "more"];
+function go(v) { view = views.includes(v) ? v : "today"; render(); }
+
+function dayList(d) {
+  return d.plan.map(([lid, n]) => `<li><span>${esc(stepOf(lid, state.steps[lid]).n)}</span><span class="dim">${n} × ${rangeOf(lid, state.steps[lid]).join("–")} ${unitWord(lid)}</span></li>`).join("");
+}
+
+function renderToday() {
+  const nd = nextDay(), s = streak(), w = thisWeek();
+  const lastW = state.weights[state.weights.length - 1], firstW = state.weights[0];
+  const change = lastW && firstW && lastW !== firstW ? (lastW.kg - firstW.kg) : null;
+  const weighedThisWeek = lastW && weekStart(new Date(lastW.date + "T12:00").getTime()) === weekStart(Date.now());
+  return `
+  <section class="hero">
+    <p class="kicker">Next up</p>
+    <h1>${esc(nd.name)}: ${esc(nd.title)}</h1>
+    <ul class="plan">${dayList(nd)}</ul>
+    <button class="big" data-a="start" data-day="${nd.id}">Start ${esc(nd.name)}</button>
+  </section>
+  <section class="stats">
+    <div><b>${w}</b><span>of 4 sessions this week</span></div>
+    <div><b>${s}</b><span>${s === 1 ? "week" : "weeks"} in a row</span></div>
+    <div><b>${state.sessions.length}</b><span>sessions logged</span></div>
+  </section>
+  <section>
+    <h2>Your week</h2>
+    <div class="days">${DAYS.map(d => `
+      <article class="day ${d.id === nd.id ? "on" : ""}">
+        <header><h3>${esc(d.name)} <span class="dim">${esc(d.title)}</span></h3>
+        <button class="ghost" data-a="start" data-day="${d.id}">Start</button></header>
+        <ul class="plan">${dayList(d)}</ul>
+      </article>`).join("")}
+    </div>
+    <p class="dim small">Train two days, rest a day, train two more, then rest two. For example Monday, Tuesday, Thursday and Friday.</p>
+  </section>
+  <section>
+    <h2>Bodyweight</h2>
+    <p class="dim">${lastW ? `Last: <b>${esc(lastW.kg)} kg</b> on ${esc(fmtDay(new Date(lastW.date + "T12:00")))}${change !== null ? ` · ${change >= 0 ? "+" : ""}${change.toFixed(1)} kg since you started` : ""}` : "Weigh in once a week, same time of day, to see whether you're gaining."}</p>
+    <form id="wform" class="row">
+      <label for="kg" class="sr">Weight in kg</label>
+      <input id="kg" type="number" inputmode="decimal" step="0.1" min="20" max="250" placeholder="kg" required>
+      <button>${weighedThisWeek ? "Update this week" : "Save weight"}</button>
+    </form>
+  </section>
+  ${safety()}`;
+}
+
+function safety() {
+  return `<section class="note">
+    <h2>Train safely</h2>
+    <ul>
+      <li>Before table rows, check the table can't tip or slide and holds your weight. Lean on it hard first. Same for chairs used for dips.</li>
+      <li>Warm up for 5 minutes: arm circles, easy squats, a few incline push-ups.</li>
+      <li>Some muscle burn is normal. Sharp or joint pain isn't: stop that move and log the set as Hurt.</li>
+      <li>To grow, eat a bit more than you burn and get protein at each meal. This app gives no diet or medical advice; see a professional if pain stays.</li>
+    </ul>
+  </section>`;
+}
+
+function renderWorkout() {
+  const a = state.active, d = D[a.day];
+  const blocks = [];
+  d.plan.forEach(([lid, n], bi) => {
+    const step = state.steps[lid], st = stepOf(lid, step), r = rangeOf(lid, step);
+    const done = a.sets.filter(x => x.b === bi);
+    const prev = lastSetsFor(lid, a.id);
+    const guess = done.length ? done[done.length - 1].val : prev ? prev[0].val : r[0];
+    const pick = a.feel?.[bi] || "good";
+    blocks.push(`
+    <article class="ex" id="ex${bi}">
+      <p class="kicker">${esc(L[lid].focus)} · step ${step + 1} of ${L[lid].steps.length}</p>
+      <h2>${esc(st.n)}</h2>
+      <p class="cue">${esc(st.cue)}</p>
+      <p class="target"><b>${n} sets</b> of ${r[0]}–${r[1]} ${unitWord(lid)}${prev ? ` <span class="dim">· last time ${prev.map(x => esc(x.val)).join(", ")}</span>` : ""}</p>
+      <ol class="sets">${done.map((x, i) => `<li><span>Set ${i + 1}</span><b>${esc(x.val)} ${unitWord(lid)}</b><span class="feel f-${esc(x.feel)}">${esc((FEELS.find(f => f.id === x.feel) || FEELS[1]).label)}</span><button class="x" aria-label="Remove set ${i + 1}" data-a="unset" data-b="${bi}" data-i="${i}">×</button></li>`).join("")}</ol>
+      ${done.some(x => x.feel === "hurt") && step > 0 ? `<p class="warn">That hurt. Switch to the easier step for the rest of today, and see a professional if pain stays. <button class="ghost" data-a="easier" data-l="${lid}">Use easier step</button></p>` : done.some(x => x.feel === "hurt") ? `<p class="warn">That hurt. Stop this move for today, and see a professional if pain stays.</p>` : ""}
+      <div class="log">
+        <div class="stepper">
+          <button type="button" data-a="dec" data-b="${bi}" aria-label="Fewer">−</button>
+          <input id="val${bi}" type="number" inputmode="numeric" min="0" max="600" value="${esc(guess)}" aria-label="${L[lid].unit === "secs" ? "Seconds held" : "Reps done"}">
+          <button type="button" data-a="inc" data-b="${bi}" aria-label="More">+</button>
+        </div>
+        <div class="feels" role="group" aria-label="How it felt">${FEELS.map(f => `<button type="button" class="${f.id === pick ? "on" : ""}" data-a="feel" data-b="${bi}" data-f="${f.id}">${f.label}</button>`).join("")}</div>
+        <button class="big" data-a="log" data-b="${bi}">${done.length >= n ? "Log extra set" : `Log set ${done.length + 1} of ${n}`}</button>
+      </div>
+      <p class="swap"><button class="link" data-a="easier" data-l="${lid}" ${step === 0 ? "disabled" : ""}>Easier step</button><button class="link" data-a="harder" data-l="${lid}" ${step >= L[lid].steps.length - 1 ? "disabled" : ""}>Harder step</button></p>
+    </article>`);
+  });
+  const total = d.plan.reduce((x, p) => x + p[1], 0);
+  return `
+  <section class="wk-head">
+    <p class="kicker">${esc(d.name)} · started ${new Date(a.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>
+    <h1>${esc(d.title)}</h1>
+    <div class="bar"><i style="width:${Math.min(100, a.sets.length / total * 100)}%"></i></div>
+    <p class="dim">${a.sets.length} of ${total} sets logged · rest ${state.settings.rest} s between sets</p>
+  </section>
+  ${blocks.join("")}
+  <section class="row end">
+    <button class="ghost" data-a="cancel">Discard workout</button>
+    <button class="big" data-a="finish">Finish workout</button>
+  </section>`;
+}
+
+function renderHistory() {
+  if (!state.sessions.length) return `<section class="empty"><h1>No workouts yet</h1><p>Finish your first session and it shows up here, grouped by week.</p><button class="big" data-a="nav" data-v="today">Go to today</button></section>`;
+  const groups = new Map();
+  [...state.sessions].reverse().forEach(s => { const k = weekStart(s.end || s.start); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); });
+  let html = `<section><h1>History</h1></section>`;
+  for (const [k, list] of groups) {
+    html += `<section><h2>Week of ${esc(new Date(k).toLocaleDateString(undefined, { day: "numeric", month: "short" }))} <span class="dim">· ${list.length} ${list.length === 1 ? "session" : "sessions"}</span></h2>`;
+    for (const s of list) {
+      const by = [];
+      for (const x of s.sets) {
+        const name = L[x.ex] ? stepOf(x.ex, Math.min(x.step, L[x.ex].steps.length - 1)).n : x.ex;
+        let g = by.find(y => y.name === name);
+        if (!g) by.push(g = { name, vals: [], unit: L[x.ex] ? unitWord(x.ex) : "" });
+        g.vals.push(x.val);
+      }
+      html += `<article class="hist">
+        <header><h3>${esc(fmtDay(s.end || s.start))} · ${esc(D[s.day]?.title || s.day)}</h3><span class="dim">${mins((s.end || s.start) - s.start)} · ${s.sets.length} sets</span></header>
+        <ul>${by.map(g => `<li><span>${esc(g.name)}</span><span class="dim">${g.vals.map(esc).join(", ")} ${esc(g.unit)}</span></li>`).join("")}</ul>
+        <button class="link danger" data-a="delsess" data-id="${esc(s.id)}">Delete this session</button>
+      </article>`;
+    }
+    html += `</section>`;
+  }
+  return html;
+}
+
+function renderMoves() {
+  return `<section><h1>Exercise ladders</h1><p class="dim">Each ladder runs from easiest to hardest. The app suggests the next step after two sessions where every set reaches the top of the range. You can also pick a step here.</p></section>
+  ${LADDERS.map(l => `<section class="ladder"><h2>${esc(l.focus)} <span class="dim">${esc(l.name)}</span></h2><ol>${l.steps.map((s, i) => `
+    <li class="${i === state.steps[l.id] ? "on" : ""}">
+      <div><b>${esc(s.n)}</b> <span class="dim">${(s.range || l.range).join("–")} ${unitWord(l.id)}</span><p class="cue">${esc(s.cue)}</p></div>
+      ${i === state.steps[l.id] ? `<span class="tag">Current</span>` : `<button class="ghost" data-a="setstep" data-l="${l.id}" data-i="${i}">Use</button>`}
+    </li>`).join("")}</ol></section>`).join("")}
+  <section class="note"><h2>No pull-up bar needed</h2><p>Back and biceps run on table rows and towel curls. When you get a bar or train at a park with one, pull-ups and chin-ups can join these ladders in a later version.</p></section>`;
+}
+
+let installEvt = null;
+function renderMore() {
+  return `<section><h1>Settings and backup</h1></section>
+  <section>
+    <h2>Rest between sets</h2>
+    <div class="feels" role="group" aria-label="Rest time">${[60, 90, 120, 180].map(s => `<button class="${state.settings.rest === s ? "on" : ""}" data-a="rest" data-s="${s}">${s} s</button>`).join("")}</div>
+  </section>
+  <section>
+    <h2>Install on your phone</h2>
+    ${installEvt ? `<button class="big" data-a="install">Install Gym buddy</button>` : `<p>In Chrome on Android, open the ⋮ menu and tap <b>Add to Home screen</b> or <b>Install app</b>. After that it opens like an app and works offline.</p>`}
+  </section>
+  <section>
+    <h2>Back up your data</h2>
+    <p class="dim">Everything is saved on this phone only. Clearing Chrome's site data or uninstalling deletes it, so keep a backup now and then.</p>
+    <div class="row wrap"><button data-a="download">Download backup file</button><button class="ghost" data-a="copy">Copy backup text</button></div>
+    <p id="msg" class="dim small" role="status"></p>
+  </section>
+  <section>
+    <h2>Restore a backup</h2>
+    <label for="file" class="dim">Pick a backup file, or paste backup text below.</label>
+    <input id="file" type="file" accept=".json,application/json,text/plain">
+    <label for="paste" class="sr">Backup text</label>
+    <textarea id="paste" rows="3" placeholder="Paste backup text"></textarea>
+    <button data-a="restore">Restore from text</button>
+  </section>
+  <section>
+    <h2>Start over</h2>
+    <button class="danger-btn" data-a="reset">Delete all workouts and weights</button>
+  </section>
+  ${safety()}
+  <p class="dim small center">Gym buddy version 1 · data stays on this device</p>`;
+}
+
+function render() {
+  const main = $("#main");
+  const inWorkout = !!state.active;
+  document.body.classList.toggle("working", inWorkout);
+  main.innerHTML = (canSave ? "" : `<p class="banner">This preview can't save between visits. The installed app on your phone keeps everything.</p>`) +
+    (inWorkout && view === "today" ? renderWorkout() : { today: renderToday, history: renderHistory, moves: renderMoves, more: renderMore }[view]());
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.v === view));
+  $("#nav-today").textContent = inWorkout ? "Workout" : "Today";
+  const wf = $("#wform");
+  if (wf) wf.onsubmit = e => {
+    e.preventDefault();
+    const kg = Math.round(parseFloat($("#kg").value) * 10) / 10;
+    if (!(kg > 0)) return;
+    const today = ymd(new Date()), wk = weekStart(Date.now());
+    state.weights = state.weights.filter(w => weekStart(new Date(w.date + "T12:00").getTime()) !== wk);
+    state.weights.push({ date: today, kg });
+    state.weights.sort((a, b) => a.date < b.date ? -1 : 1);
+    save(); render();
+  };
+  const f = $("#file");
+  if (f) f.onchange = () => { const file = f.files[0]; if (file) file.text().then(restore); };
+}
+
+function msg(t) { const m = $("#msg"); if (m) m.textContent = t; }
+function backupText() { const c = JSON.parse(JSON.stringify(state)); c.exported = new Date().toISOString(); return JSON.stringify(c, null, 1); }
+function restore(text) {
+  let data;
+  try { data = JSON.parse(text); } catch (e) { dialog(`<h2>That backup didn't load</h2><p>The text isn't a Gym buddy backup. Check you copied all of it, then try again.</p><button data-a="ok">Close</button>`, () => {}); return; }
+  if (!data || !Array.isArray(data.sessions)) { dialog(`<h2>That backup didn't load</h2><p>It has no workouts in it. Pick a file saved from Gym buddy's backup button.</p><button data-a="ok">Close</button>`, () => {}); return; }
+  dialog(`<h2>Replace your data with this backup?</h2><p>It has ${data.sessions.length} sessions. What's on this phone now will be replaced.</p><div class="row end"><button class="ghost" data-a="no">Keep current data</button><button data-a="yes">Restore backup</button></div>`, a => {
+    if (a === "yes") { state = normalise(data); delete state.exported; save(); go("today"); }
+  });
+}
+
+function finish() {
+  const a = state.active;
+  if (!a.sets.length) { state.active = null; save(); render(); return; }
+  const session = { id: a.id, day: a.day, start: a.start, end: Date.now(), sets: a.sets.map(({ ex, step, val, feel, t }) => ({ ex, step, val, feel, t })) };
+  state.sessions.push(session);
+  state.active = null; timer = null; tick();
+  save();
+  const ups = levelUps(session);
+  const summary = `<h2>Workout saved</h2><p>${esc(D[session.day].title)}: ${session.sets.length} sets in ${mins(session.end - session.start)}.</p>`;
+  const askUp = i => {
+    if (i >= ups.length) { render(); return; }
+    const u = ups[i], next = stepOf(u.lid, u.from + 1);
+    dialog(`${i === 0 ? summary : ""}<h2>Ready for the next step?</h2><p>You hit the top of the range on every set of <b>${esc(stepOf(u.lid, u.from).n)}</b> two sessions running. Next on the ladder: <b>${esc(next.n)}</b>, ${rangeOf(u.lid, u.from + 1).join("–")} ${unitWord(u.lid)}.</p><p class="cue">${esc(next.cue)}</p><div class="row end"><button class="ghost" data-a="no">Not yet</button><button data-a="yes">Move up</button></div>`, act => {
+      if (act === "yes") { state.steps[u.lid] = u.from + 1; save(); }
+      setTimeout(() => askUp(i + 1));
+    });
+  };
+  if (ups.length) askUp(0);
+  else { render(); dialog(`${summary}<p class="dim">Next time: ${esc(nextDay().name)}, ${esc(nextDay().title)}.</p><button data-a="ok">Done</button>`, () => {}); }
+}
+
+// ---------- events ----------
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-a]");
+  if (!b || b.closest("#dlg")) return;
+  const a = b.dataset.a, bi = +b.dataset.b;
+  if (a === "nav") { location.hash = b.dataset.v; go(b.dataset.v); window.scrollTo(0, 0); return; }
+  if (a === "start") {
+    const start = () => { state.active = { id: "s" + Date.now().toString(36), day: b.dataset.day, start: Date.now(), sets: [], feel: {} }; save(); view = "today"; location.hash = "today"; render(); window.scrollTo(0, 0); };
+    if (state.active) dialog(`<h2>A workout is already open</h2><p>${esc(D[state.active.day].title)} has ${state.active.sets.length} sets logged.</p><div class="row end"><button class="ghost" data-a="no">Go back to it</button><button data-a="yes">Discard it and start</button></div>`, x => { if (x === "yes") start(); else { view = "today"; render(); } });
+    else start();
+    return;
+  }
+  if (a === "inc" || a === "dec") { const i = $("#val" + bi); i.value = Math.max(0, (+i.value || 0) + (a === "inc" ? 1 : -1)); return; }
+  if (a === "feel") { state.active.feel = state.active.feel || {}; state.active.feel[bi] = b.dataset.f; save(); b.parentNode.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); return; }
+  if (a === "log") {
+    const [lid] = D[state.active.day].plan[bi];
+    const val = Math.max(0, Math.round(+$("#val" + bi).value || 0));
+    if (!val) { $("#val" + bi).focus(); return; }
+    const feel = state.active.feel?.[bi] || "good";
+    state.active.sets.push({ b: bi, ex: lid, step: state.steps[lid], val, feel, t: Date.now() });
+    save();
+    if (feel !== "hurt") startRest(state.settings.rest);
+    const y = window.scrollY; render(); window.scrollTo(0, y);
+    return;
+  }
+  if (a === "unset") {
+    const own = state.active.sets.filter(x => x.b === bi)[+b.dataset.i];
+    state.active.sets = state.active.sets.filter(x => x !== own); save();
+    const y = window.scrollY; render(); window.scrollTo(0, y); return;
+  }
+  if (a === "easier" || a === "harder") {
+    const lid = b.dataset.l; state.steps[lid] = Math.max(0, Math.min(L[lid].steps.length - 1, state.steps[lid] + (a === "harder" ? 1 : -1))); save();
+    const y = window.scrollY; render(); window.scrollTo(0, y); return;
+  }
+  if (a === "cancel") { dialog(`<h2>Discard this workout?</h2><p>The ${state.active.sets.length} sets you logged today won't be saved.</p><div class="row end"><button class="ghost" data-a="no">Keep going</button><button class="danger-btn" data-a="yes">Discard workout</button></div>`, x => { if (x === "yes") { state.active = null; timer = null; tick(); save(); render(); } }); return; }
+  if (a === "finish") { finish(); return; }
+  if (a === "delsess") {
+    const s = state.sessions.find(x => x.id === b.dataset.id);
+    dialog(`<h2>Delete ${esc(fmtDay(s.end || s.start))}, ${esc(D[s.day]?.title || "")}?</h2><p>Its ${s.sets.length} sets are removed from your history. This can't be undone unless you have a backup.</p><div class="row end"><button class="ghost" data-a="no">Keep it</button><button class="danger-btn" data-a="yes">Delete session</button></div>`, x => { if (x === "yes") { state.sessions = state.sessions.filter(y => y !== s); save(); render(); } });
+    return;
+  }
+  if (a === "setstep") { state.steps[b.dataset.l] = +b.dataset.i; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (a === "rest") { state.settings.rest = +b.dataset.s; save(); render(); return; }
+  if (a === "install" && installEvt) { installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; render(); }); return; }
+  if (a === "download") {
+    try {
+      const blob = new Blob([backupText()], { type: "application/json" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob); link.download = `gym-buddy-backup-${ymd(new Date())}.json`;
+      document.body.appendChild(link); link.click(); link.remove();
+      msg("Backup file saved to your downloads.");
+    } catch (err) { msg("Download didn't work here. Use Copy backup text instead."); }
+    return;
+  }
+  if (a === "copy") { navigator.clipboard.writeText(backupText()).then(() => msg("Backup copied. Paste it somewhere safe, like a note to yourself."), () => msg("Copy didn't work here. Try Download backup file.")); return; }
+  if (a === "restore") { const t = $("#paste").value.trim(); if (t) restore(t); else $("#paste").focus(); return; }
+  if (a === "reset") { dialog(`<h2>Delete all workouts and weights?</h2><p>This removes ${state.sessions.length} sessions and ${state.weights.length} weigh-ins from this phone and sets every ladder back to step 1.</p><div class="row end"><button class="ghost" data-a="no">Keep my data</button><button class="danger-btn" data-a="yes">Delete everything</button></div>`, x => { if (x === "yes") { state = blank(); save(); go("today"); } }); return; }
+});
+$("#rest-add").onclick = () => { if (timer) { timer.end += 15000; tick(); } };
+$("#rest-skip").onclick = () => { timer = null; tick(); };
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#dlg").hidden) $("#dlg").hidden = true; });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+addEventListener("hashchange", () => go(location.hash.slice(1)));
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (view === "more") render(); });
+
+function start(data) {
+  state = load(data);
+  window.claude?.hot?.snapshot?.(() => state);
+  go(location.hash.slice(1));
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  try { navigator.storage?.persist?.(); } catch (e) {}
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
+}

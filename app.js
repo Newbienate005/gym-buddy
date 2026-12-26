@@ -94,6 +94,31 @@ function levelUps(session) {
 
 // ---------- rest timer ----------
 let timer = null, audio = null;
+const calm = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+// Confetti burst from a point, for finishing a workout or moving up a ladder.
+function burst(x = innerWidth / 2, y = innerHeight / 3, n = 36) {
+  if (calm()) return;
+  const box = document.createElement("div");
+  box.className = "burst"; box.style.left = x + "px"; box.style.top = y + "px";
+  const cols = ["#e8431b", "#ffb199", "#ffd23f", "#17120f", "#ffffff"];
+  box.innerHTML = Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2 + Math.random() * 0.4, d = 90 + Math.random() * 140;
+    return `<i style="--dx:${(Math.cos(a) * d).toFixed(0)}px;--dy:${(Math.sin(a) * d - 60).toFixed(0)}px;--r:${(Math.random() * 720 - 360).toFixed(0)}deg;--c:${cols[i % cols.length]};--d:${(700 + Math.random() * 500).toFixed(0)}ms"></i>`;
+  }).join("");
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 1400);
+}
+function countUp() {
+  if (calm()) return;
+  document.querySelectorAll("[data-count]").forEach(el => {
+    const to = +el.dataset.count; if (!to) return;
+    const t0 = performance.now(), dur = 700;
+    const step = now => { const k = Math.min(1, (now - t0) / dur); el.textContent = Math.round(to * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(step); };
+    el.textContent = "0"; requestAnimationFrame(step);
+  });
+}
+let justLogged = null, lastKey = "";
 function beep() {
   try {
     audio = audio || new (window.AudioContext || window.webkitAudioContext)();
@@ -104,7 +129,7 @@ function beep() {
 }
 function startRest(sec) {
   try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {}
-  timer = { end: Date.now() + sec * 1000 };
+  timer = { end: Date.now() + sec * 1000, total: sec * 1000 };
   tick();
 }
 function tick() {
@@ -112,12 +137,17 @@ function tick() {
   if (!timer) { bar.hidden = true; return; }
   const left = Math.ceil((timer.end - Date.now()) / 1000);
   if (left <= 0) {
-    timer = null; bar.hidden = true;
-    try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
+    timer = null;
+    bar.classList.add("done");
+    setTimeout(() => { bar.classList.remove("done"); if (!timer) bar.hidden = true; }, calm() ? 0 : 900);
+    buzz([200, 100, 200]);
     beep();
     return;
   }
-  bar.hidden = false;
+  bar.hidden = false; bar.classList.remove("done");
+  const frac = Math.max(0, Math.min(1, (timer.end - Date.now()) / timer.total));
+  $("#ring-fg").style.strokeDashoffset = (100 - frac * 100).toFixed(2);
+  bar.classList.toggle("last", left <= 5);
   $("#rest-time").textContent = `${Math.floor(left / 60)}:${pad(left % 60)}`;
   clearTimeout(timer.t);
   timer.t = setTimeout(tick, 250);
@@ -151,16 +181,16 @@ function renderToday() {
   const change = lastW && firstW && lastW !== firstW ? (lastW.kg - firstW.kg) : null;
   const weighedThisWeek = lastW && weekStart(new Date(lastW.date + "T12:00").getTime()) === weekStart(Date.now());
   return `
-  <section class="hero">
+  <section class="hero"><svg class="chev" viewBox="0 0 100 100" aria-hidden="true"><path d="M15 40 50 15 85 40"/><path d="M15 65 50 40 85 65"/><path d="M15 90 50 65 85 90"/></svg>
     <p class="kicker">Next up</p>
     <h1>${esc(nd.name)}: ${esc(nd.title)}</h1>
     <ul class="plan">${dayList(nd)}</ul>
     <button class="big" data-a="start" data-day="${nd.id}">Start ${esc(nd.name)}</button>
   </section>
   <section class="stats">
-    <div><b>${w}</b><span>of 4 sessions this week</span></div>
-    <div><b>${s}</b><span>${s === 1 ? "week" : "weeks"} in a row</span></div>
-    <div><b>${state.sessions.length}</b><span>sessions logged</span></div>
+    <div><b data-count="${w}">${w}</b><span>of 4 sessions this week</span></div>
+    <div><b data-count="${s}">${s}</b><span>${s === 1 ? "week" : "weeks"} in a row</span></div>
+    <div><b data-count="${state.sessions.length}">${state.sessions.length}</b><span>sessions logged</span></div>
   </section>
   <section>
     <h2>Your week</h2>
@@ -207,12 +237,12 @@ function renderWorkout() {
     const guess = done.length ? done[done.length - 1].val : prev ? prev[0].val : r[0];
     const pick = a.feel?.[bi] || "good";
     blocks.push(`
-    <article class="ex" id="ex${bi}">
+    <article class="ex ${done.length >= n ? "full" : ""}" id="ex${bi}">
       <p class="kicker">${esc(L[lid].focus)} · step ${step + 1} of ${L[lid].steps.length}</p>
       <h2>${esc(st.n)}</h2>
       <p class="cue">${esc(st.cue)}</p>
-      <p class="target"><b>${n} sets</b> of ${r[0]}–${r[1]} ${unitWord(lid)}${prev ? ` <span class="dim">· last time ${prev.map(x => esc(x.val)).join(", ")}</span>` : ""}</p>
-      <ol class="sets">${done.map((x, i) => `<li><span>Set ${i + 1}</span><b>${esc(x.val)} ${unitWord(lid)}</b><span class="feel f-${esc(x.feel)}">${esc((FEELS.find(f => f.id === x.feel) || FEELS[1]).label)}</span><button class="x" aria-label="Remove set ${i + 1}" data-a="unset" data-b="${bi}" data-i="${i}">×</button></li>`).join("")}</ol>
+      <p class="target">${done.length >= n ? `<span class="check" aria-hidden="true"></span>` : ""}<b>${n} sets</b> of ${r[0]}–${r[1]} ${unitWord(lid)}${prev ? ` <span class="dim">· last time ${prev.map(x => esc(x.val)).join(", ")}</span>` : ""}</p>
+      <ol class="sets">${done.map((x, i) => `<li class="${justLogged && justLogged.b === bi && i === done.length - 1 ? "pop" : ""}"><span>Set ${i + 1}</span><b>${esc(x.val)} ${unitWord(lid)}</b><span class="feel f-${esc(x.feel)}">${esc((FEELS.find(f => f.id === x.feel) || FEELS[1]).label)}</span><button class="x" aria-label="Remove set ${i + 1}" data-a="unset" data-b="${bi}" data-i="${i}">×</button></li>`).join("")}</ol>
       ${done.some(x => x.feel === "hurt") && step > 0 ? `<p class="warn">That hurt. Switch to the easier step for the rest of today, and see a professional if pain stays. <button class="ghost" data-a="easier" data-l="${lid}">Use easier step</button></p>` : done.some(x => x.feel === "hurt") ? `<p class="warn">That hurt. Stop this move for today, and see a professional if pain stays.</p>` : ""}
       <div class="log">
         <div class="stepper">
@@ -314,9 +344,15 @@ function render() {
   const main = $("#main");
   const inWorkout = !!state.active;
   document.body.classList.toggle("working", inWorkout);
+  const key = inWorkout && view === "today" ? "workout" : view;
+  const entering = key !== lastKey; lastKey = key;
+  main.classList.remove("enter");
   main.innerHTML = (canSave ? "" : `<p class="banner">This preview can't save between visits. The installed app on your phone keeps everything.</p>`) +
     (inWorkout && view === "today" ? renderWorkout() : { today: renderToday, history: renderHistory, moves: renderMoves, more: renderMore }[view]());
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.v === view));
+  $("nav").style.setProperty("--i", views.indexOf(view));
+  if (entering) { void main.offsetWidth; main.classList.add("enter"); if (key === "today") countUp(); }
+  justLogged = null;
   $("#nav-today").textContent = inWorkout ? "Workout" : "Today";
   const wf = $("#wform");
   if (wf) wf.onsubmit = e => {
@@ -352,12 +388,13 @@ function finish() {
   state.active = null; timer = null; tick();
   save();
   const ups = levelUps(session);
+  burst(innerWidth / 2, innerHeight * 0.45, 48); buzz([30, 40, 60]);
   const summary = `<h2>Workout saved</h2><p>${esc(D[session.day].title)}: ${session.sets.length} sets in ${mins(session.end - session.start)}.</p>`;
   const askUp = i => {
     if (i >= ups.length) { render(); return; }
     const u = ups[i], next = stepOf(u.lid, u.from + 1);
-    dialog(`${i === 0 ? summary : ""}<h2>Ready for the next step?</h2><p>You hit the top of the range on every set of <b>${esc(stepOf(u.lid, u.from).n)}</b> two sessions running. Next on the ladder: <b>${esc(next.n)}</b>, ${rangeOf(u.lid, u.from + 1).join("–")} ${unitWord(u.lid)}.</p><p class="cue">${esc(next.cue)}</p><div class="row end"><button class="ghost" data-a="no">Not yet</button><button data-a="yes">Move up</button></div>`, act => {
-      if (act === "yes") { state.steps[u.lid] = u.from + 1; save(); }
+    dialog(`${i === 0 ? summary : ""}<div class="lvl" aria-hidden="true"><svg viewBox="0 0 100 100"><path d="M20 70 50 48 80 70"/><path d="M20 50 50 28 80 50"/><path d="M20 30 50 8 80 30"/></svg></div><h2>Ready for the next step?</h2><p>You hit the top of the range on every set of <b>${esc(stepOf(u.lid, u.from).n)}</b> two sessions running. Next on the ladder: <b>${esc(next.n)}</b>, ${rangeOf(u.lid, u.from + 1).join("–")} ${unitWord(u.lid)}.</p><p class="cue">${esc(next.cue)}</p><div class="row end"><button class="ghost" data-a="no">Not yet</button><button data-a="yes">Move up</button></div>`, act => {
+      if (act === "yes") { state.steps[u.lid] = u.from + 1; save(); burst(innerWidth / 2, innerHeight * 0.5, 40); buzz(40); }
       setTimeout(() => askUp(i + 1));
     });
   };
@@ -385,6 +422,8 @@ document.addEventListener("click", e => {
     if (!val) { $("#val" + bi).focus(); return; }
     const feel = state.active.feel?.[bi] || "good";
     state.active.sets.push({ b: bi, ex: lid, step: state.steps[lid], val, feel, t: Date.now() });
+    justLogged = { b: bi }; buzz(20);
+    if (state.active.sets.filter(x => x.b === bi).length === D[state.active.day].plan[bi][1]) { const r = b.getBoundingClientRect(); setTimeout(() => burst(r.left + r.width / 2, r.top, 18), 50); }
     save();
     if (feel !== "hurt") startRest(state.settings.rest);
     const y = window.scrollY; render(); window.scrollTo(0, y);
@@ -423,7 +462,7 @@ document.addEventListener("click", e => {
   if (a === "restore") { const t = $("#paste").value.trim(); if (t) restore(t); else $("#paste").focus(); return; }
   if (a === "reset") { dialog(`<h2>Delete all workouts and weights?</h2><p>This removes ${state.sessions.length} sessions and ${state.weights.length} weigh-ins from this phone and sets every ladder back to step 1.</p><div class="row end"><button class="ghost" data-a="no">Keep my data</button><button class="danger-btn" data-a="yes">Delete everything</button></div>`, x => { if (x === "yes") { state = blank(); save(); go("today"); } }); return; }
 });
-$("#rest-add").onclick = () => { if (timer) { timer.end += 15000; tick(); } };
+$("#rest-add").onclick = () => { if (timer) { timer.end += 15000; timer.total = Math.max(timer.total, timer.end - Date.now()); tick(); } };
 $("#rest-skip").onclick = () => { timer = null; tick(); };
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#dlg").hidden) $("#dlg").hidden = true; });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });

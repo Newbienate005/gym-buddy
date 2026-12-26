@@ -476,7 +476,7 @@ function start(data) {
   state = load(data);
   window.claude?.hot?.snapshot?.(() => state);
   go(location.hash.slice(1));
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
   try { navigator.storage?.persist?.(); } catch (e) {}
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);

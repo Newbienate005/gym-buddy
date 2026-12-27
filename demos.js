@@ -69,6 +69,35 @@ const DEMOS = {
     { s: [100, 37], t: -90, h1: [100, 72], f1: [124, 72] },
     { s: [100, 36], t: -90, h1: [100, 72], f1: [125, 70] }] }
 };
+
+// Toning moves. pkK(): a straight body from the knee (knee push-ups, knee planks), feet lifted behind.
+function pkK(knee, elev, hand, more) {
+  const L = BODY.torso + BODY.thigh, a = elev * Math.PI / 180;
+  return Object.assign({ s: [knee[0] + Math.cos(a) * L, knee[1] - Math.sin(a) * L], t: -elev, h1: hand, f1: [knee[0] - 19, knee[1] - 15] }, more || {});
+}
+Object.assign(DEMOS, {
+  wallPush: { props: [["frame", 142]], bend: { arm: 1, leg: -1 }, keys: [pk([66, 107], 61, [139, 46]), pk([66, 107], 53, [139, 46])] },
+  kneePush: { props: [], bend: { arm: 1, leg: -1 }, keys: [pkK([66, 107], 30, [126, 107]), pkK([66, 107], 12, [126, 107])] },
+  kneePlank: { props: [], bend: { arm: -1, leg: -1 }, hold: 0, keys: [pkK([70, 107], 15, [144, 107]), pkK([70, 107], 15.6, [144, 107])] },
+  chairSquat: { props: [["chair", 54, 86, 86, "l"]], bend: { arm: -1, leg: -1 }, keys: [
+    { s: [100, 25], t: -90, h1: [134, 30], f1: [104, 107] },
+    { s: [97, 55], t: -60, h1: [131, 56], f1: [104, 107] }] },
+  bridge: { props: [], bend: { arm: 1, leg: 1 }, keys: [
+    { s: [118, 99], t: 0, h1: [85, 105], f1: [62, 107] },
+    { s: [118, 97], t: 30, h1: [86, 106], f1: [62, 107] }] },
+  bridgeSingle: { props: [], bend: { arm: 1, leg: 1 }, keys: [
+    { s: [118, 99], t: 0, h1: [85, 105], f1: [62, 107], f2: [54, 62] },
+    { s: [118, 97], t: 30, h1: [86, 106], f1: [62, 107], f2: [48, 52] }] },
+  hipThrust: { props: [["chair", 120, 152, 80, "r"]], bend: { arm: -1, leg: 1 }, keys: [
+    { s: [124, 76], t: -38, h1: [101, 90], f1: [70, 107] },
+    { s: [124, 76], t: 0, h1: [96, 72], f1: [70, 107] }] },
+  hipThrustSingle: { props: [["chair", 120, 152, 80, "r"]], bend: { arm: -1, leg: 1 }, keys: [
+    { s: [124, 76], t: -38, h1: [101, 90], f1: [70, 107], f2: [64, 60] },
+    { s: [124, 76], t: 0, h1: [96, 72], f1: [70, 107], f2: [48, 52] }] },
+  backExt: { props: [], bend: { arm: -1, leg: -1 }, keys: [
+    { s: [118, 101], t: 0, h1: [84, 102], f1: [36, 105] },
+    { s: [116.3, 90.5], t: -18, h1: [83, 93], f1: [36, 105] }] }
+});
 const STAND = { s: [100, 25], t: -90, h1: [101, 60], f1: [102, 107] };
 const CROUCH = { s: [116, 70], t: -40, h1: [122, 107], f1: [102, 107] };
 const JUMP = { s: [100, 17], t: -90, h1: [122, -8], f1: [102, 99] };

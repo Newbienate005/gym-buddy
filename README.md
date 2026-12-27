@@ -1,10 +1,14 @@
 # Gym buddy
 
-A calisthenics workout log for a 4-day bodyweight routine with no pull-up bar. It is an installable web app (PWA): open it in Chrome on Android, add it to the home screen, and it works offline. All data stays on the phone in localStorage; there are no accounts and no server.
+A bodyweight workout log with two plans you can switch between: a 4-day calisthenics split with no pull-up bar, and a 3-day toning plan (glutes, legs, arms, back and core, no weight-loss targets). It is an installable web app (PWA): open it in Chrome on Android, add it to the home screen, and it works offline. All data stays on the phone in localStorage; there are no accounts and no server.
 
-## What's in version 1
+## Plans
 
-- **4-day routine:** Day 1 chest and triceps, Day 2 legs and abs, Day 3 back and biceps, Day 4 full body and abs.
+- **Calisthenics (4 days):** Day 1 chest and triceps, Day 2 legs and abs, Day 3 back and biceps, Day 4 full body and abs.
+- **Toning (3 days):** Day 1 glutes and legs, Day 2 upper body and arms, Day 3 full body. Strength card instead of weigh-ins.
+- Switch from the chip in the top bar or in Settings. Each plan saves its own data (`gymbuddy.v1` and `tonebuddy.v1`), so switching never mixes workouts. A new phone asks which plan to start with; phones that used version 1 stay on Calisthenics with their data as it was.
+
+## Features
 - **Exercise ladders:** each move runs from easy to hard (for example incline push-up → full push-up → decline → archer).
 - **Workout log:** reps or seconds per set, plus how it felt (Easy, Good, Hard, Hurt).
 - **Level-up prompt:** after two sessions where every target set reaches the top of the range, the app offers the next step.
@@ -14,7 +18,7 @@ A calisthenics workout log for a 4-day bodyweight routine with no pull-up bar. I
 ## Files
 
 - `index.html`, `styles.css`, `app.js` — the app, plain HTML, CSS and JavaScript with no build step.
-- `data.js` — exercise ladders and the 4-day routine. Edit this to change moves, ranges or days.
+- `data.js` — both plans: exercise ladders, days, rest times and colours. Edit this to change moves, ranges or days.
 - `sw.js` — offline cache. Bump `VERSION` whenever a file changes so phones pick up the update.
 - `manifest.webmanifest`, `icons/` — install details and app icons.
 

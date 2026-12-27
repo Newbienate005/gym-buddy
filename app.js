@@ -1,14 +1,25 @@
 {
-const KEY = "gymbuddy.v1";
+const PLAN_KEY = "gymbuddy.plan";
 const $ = s => document.querySelector(s);
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const L = Object.fromEntries(LADDERS.map(l => [l.id, l]));
-const D = Object.fromEntries(DAYS.map(d => [d.id, d]));
+// The active plan. Each plan keeps its own ladders, days and saved data under its own key.
+let P, KEY, LADDERS, DAYS, L, D;
+function usePlan(id) {
+  P = PROGRAMS[id] || PROGRAMS.gym;
+  KEY = P.key; LADDERS = P.ladders; DAYS = P.days;
+  L = Object.fromEntries(LADDERS.map(l => [l.id, l]));
+  D = Object.fromEntries(DAYS.map(d => [d.id, d]));
+  document.documentElement.dataset.prog = P.id;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", P.theme);
+  const chip = $("#plan-btn"); if (chip) chip.textContent = P.name;
+}
+function storedPlan() { try { return localStorage.getItem(PLAN_KEY); } catch (e) { return null; } }
+function hasData(key) { try { return !!localStorage.getItem(key); } catch (e) { return false; } }
 
 // ---------- storage ----------
 let canSave = true;
 function blank() {
-  return { v: 1, settings: { rest: 90 }, steps: Object.fromEntries(LADDERS.map(l => [l.id, 0])), sessions: [], weights: [], active: null };
+  return { v: 1, settings: { rest: P.rest }, steps: Object.fromEntries(LADDERS.map(l => [l.id, 0])), sessions: [], weights: [], active: null };
 }
 function normalise(s) {
   const b = blank();
@@ -101,7 +112,7 @@ function burst(x = innerWidth / 2, y = innerHeight / 3, n = 36) {
   if (calm()) return;
   const box = document.createElement("div");
   box.className = "burst"; box.style.left = x + "px"; box.style.top = y + "px";
-  const cols = ["#e8431b", "#ffb199", "#ffd23f", "#17120f", "#ffffff"];
+  const cols = P.confetti;
   box.innerHTML = Array.from({ length: n }, (_, i) => {
     const a = (i / n) * Math.PI * 2 + Math.random() * 0.4, d = 90 + Math.random() * 140;
     return `<i style="--dx:${(Math.cos(a) * d).toFixed(0)}px;--dy:${(Math.sin(a) * d - 60).toFixed(0)}px;--r:${(Math.random() * 720 - 360).toFixed(0)}deg;--c:${cols[i % cols.length]};--d:${(700 + Math.random() * 500).toFixed(0)}ms"></i>`;
@@ -177,6 +188,8 @@ function dayList(d) {
 
 function renderToday() {
   const nd = nextDay(), s = streak(), w = thisWeek();
+  const climbed = Object.values(state.steps).reduce((a, b) => a + b, 0);
+  const repsWeek = state.sessions.filter(x => weekStart(x.end || x.start) === weekStart(Date.now())).flatMap(x => x.sets).filter(x => L[x.ex] && L[x.ex].unit === "reps").reduce((a, x) => a + (+x.val || 0), 0);
   const lastW = state.weights[state.weights.length - 1], firstW = state.weights[0];
   const change = lastW && firstW && lastW !== firstW ? (lastW.kg - firstW.kg) : null;
   const weighedThisWeek = lastW && weekStart(new Date(lastW.date + "T12:00").getTime()) === weekStart(Date.now());
@@ -188,7 +201,7 @@ function renderToday() {
     <button class="big" data-a="start" data-day="${nd.id}">Start ${esc(nd.name)}</button>
   </section>
   <section class="stats">
-    <div><b data-count="${w}">${w}</b><span>of 4 sessions this week</span></div>
+    <div><b data-count="${w}">${w}</b><span>of ${P.perWeek} sessions this week</span></div>
     <div><b data-count="${s}">${s}</b><span>${s === 1 ? "week" : "weeks"} in a row</span></div>
     <div><b data-count="${state.sessions.length}">${state.sessions.length}</b><span>sessions logged</span></div>
   </section>
@@ -201,9 +214,17 @@ function renderToday() {
         <ul class="plan">${dayList(d)}</ul>
       </article>`).join("")}
     </div>
-    <p class="dim small">Train two days, rest a day, train two more, then rest two. For example Monday, Tuesday, Thursday and Friday.</p>
+    <p class="dim small">${esc(P.weekNote)}</p>
   </section>
-  <section>
+  ${P.weighIns ? "" : `<section>
+    <h2>Getting stronger</h2>
+    <p class="dim">Toning comes from muscles getting stronger, so this tracks strength, not weight.</p>
+    <ul class="plan">
+      <li><span>Ladder steps moved up</span><b>${climbed}</b></li>
+      <li><span>Reps this week</span><b>${repsWeek}</b></li>
+    </ul>
+  </section>`}
+  ${!P.weighIns ? "" : `<section>
     <h2>Bodyweight</h2>
     <p class="dim">${lastW ? `Last: <b>${esc(lastW.kg)} kg</b> on ${esc(fmtDay(new Date(lastW.date + "T12:00")))}${change !== null ? ` · ${change >= 0 ? "+" : ""}${change.toFixed(1)} kg since you started` : ""}` : "Weigh in once a week, same time of day, to see whether you're gaining."}</p>
     <form id="wform" class="row">
@@ -211,7 +232,7 @@ function renderToday() {
       <input id="kg" type="number" inputmode="decimal" step="0.1" min="20" max="250" placeholder="kg" required>
       <button>${weighedThisWeek ? "Update this week" : "Save weight"}</button>
     </form>
-  </section>
+  </section>`}
   ${safety()}`;
 }
 
@@ -219,10 +240,10 @@ function safety() {
   return `<section class="note">
     <h2>Train safely</h2>
     <ul>
-      <li>Before table rows, check the table can't tip or slide and holds your weight. Lean on it hard first. Same for chairs used for dips.</li>
-      <li>Warm up for 5 minutes: arm circles, easy squats, a few incline push-ups.</li>
+      <li>Before table rows, check the table can't tip or slide and holds your weight. Lean on it hard first. Same for chairs used for dips${P.id === "tone" ? " or hip thrusts" : ""}.</li>
+      <li>${esc(P.warmup)}</li>
       <li>Some muscle burn is normal. Sharp or joint pain isn't: stop that move and log the set as Hurt.</li>
-      <li>To grow, eat a bit more than you burn and get protein at each meal. This app gives no diet or medical advice; see a professional if pain stays.</li>
+      <li>${esc(P.food)} This app gives no diet or medical advice; see a professional if pain stays.</li>
     </ul>
   </section>`;
 }
@@ -306,15 +327,20 @@ function renderMoves() {
       <div class="ltxt"><b>${esc(s.n)}</b> <span class="dim">${(s.range || l.range).join("–")} ${unitWord(l.id)}</span><p class="cue">${esc(s.cue)}</p></div>
       ${i === state.steps[l.id] ? `<span class="tag">Current</span>` : `<button class="ghost" data-a="setstep" data-l="${l.id}" data-i="${i}">Use</button>`}
     </li>`).join("")}</ol></section>`).join("")}
-  <section class="note"><h2>No pull-up bar needed</h2><p>Back and biceps run on table rows and towel curls. When you get a bar or train at a park with one, pull-ups and chin-ups can join these ladders in a later version.</p></section>`;
+  <section class="note"><h2>${esc(P.equip[0])}</h2><p>${esc(P.equip[1])}</p></section>`;
 }
 
 let installEvt = null;
 function renderMore() {
   return `<section><h1>Settings and backup</h1></section>
   <section>
+    <h2>Plan</h2>
+    <p class="dim">Each plan keeps its own workouts, ladder steps and history on this phone. Switching never mixes them.</p>
+    <div class="feels" role="group" aria-label="Plan">${Object.values(PROGRAMS).map(x => `<button class="${x.id === P.id ? "on" : ""}" data-a="plan" data-p="${x.id}">${esc(x.name)}</button>`).join("")}</div>
+  </section>
+  <section>
     <h2>Rest between sets</h2>
-    <div class="feels" role="group" aria-label="Rest time">${[60, 90, 120, 180].map(s => `<button class="${state.settings.rest === s ? "on" : ""}" data-a="rest" data-s="${s}">${s} s</button>`).join("")}</div>
+    <div class="feels" role="group" aria-label="Rest time">${P.restOptions.map(s => `<button class="${state.settings.rest === s ? "on" : ""}" data-a="rest" data-s="${s}">${s} s</button>`).join("")}</div>
   </section>
   <section>
     <h2>Install on your phone</h2>
@@ -336,10 +362,11 @@ function renderMore() {
   </section>
   <section>
     <h2>Start over</h2>
-    <button class="danger-btn" data-a="reset">Delete all workouts and weights</button>
+    <p class="dim">Deletes the ${esc(P.name)} plan's data only.</p>
+    <button class="danger-btn" data-a="reset">Delete all ${esc(P.name)} workouts${P.weighIns ? " and weights" : ""}</button>
   </section>
   ${safety()}
-  <p class="dim small center">Gym buddy version 1 · data stays on this device</p>`;
+  <p class="dim small center">Gym buddy version 2 · ${esc(P.name)} plan · data stays on this device</p>`;
 }
 
 function render() {
@@ -373,13 +400,14 @@ function render() {
 }
 
 function msg(t) { const m = $("#msg"); if (m) m.textContent = t; }
-function backupText() { const c = JSON.parse(JSON.stringify(state)); c.exported = new Date().toISOString(); return JSON.stringify(c, null, 1); }
+function backupText() { const c = JSON.parse(JSON.stringify(state)); c.plan = P.id; c.exported = new Date().toISOString(); return JSON.stringify(c, null, 1); }
 function restore(text) {
   let data;
   try { data = JSON.parse(text); } catch (e) { dialog(`<h2>That backup didn't load</h2><p>The text isn't a Gym buddy backup. Check you copied all of it, then try again.</p><button data-a="ok">Close</button>`, () => {}); return; }
   if (!data || !Array.isArray(data.sessions)) { dialog(`<h2>That backup didn't load</h2><p>It has no workouts in it. Pick a file saved from Gym buddy's backup button.</p><button data-a="ok">Close</button>`, () => {}); return; }
-  dialog(`<h2>Replace your data with this backup?</h2><p>It has ${data.sessions.length} sessions. What's on this phone now will be replaced.</p><div class="row end"><button class="ghost" data-a="no">Keep current data</button><button data-a="yes">Restore backup</button></div>`, a => {
-    if (a === "yes") { state = normalise(data); delete state.exported; save(); go("today"); }
+  const bp = data.plan && PROGRAMS[data.plan] ? PROGRAMS[data.plan] : P;
+  dialog(`<h2>Replace your ${esc(bp.name)} data with this backup?</h2><p>It has ${data.sessions.length} sessions. What's in the ${esc(bp.name)} plan on this phone now will be replaced.</p><div class="row end"><button class="ghost" data-a="no">Keep current data</button><button data-a="yes">Restore backup</button></div>`, a => {
+    if (a === "yes") { if (data.plan && PROGRAMS[data.plan] && data.plan !== P.id) switchPlan(data.plan, true); state = normalise(data); delete state.exported; delete state.plan; save(); go("today"); }
   });
 }
 
@@ -449,13 +477,15 @@ document.addEventListener("click", e => {
     return;
   }
   if (a === "setstep") { state.steps[b.dataset.l] = +b.dataset.i; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (a === "plan") { if (b.dataset.p !== P.id) switchPlan(b.dataset.p); return; }
+  if (a === "pickplan") { askPlan(); return; }
   if (a === "rest") { state.settings.rest = +b.dataset.s; save(); render(); return; }
   if (a === "install" && installEvt) { installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; render(); }); return; }
   if (a === "download") {
     try {
       const blob = new Blob([backupText()], { type: "application/json" });
       const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob); link.download = `gym-buddy-backup-${ymd(new Date())}.json`;
+      link.href = URL.createObjectURL(blob); link.download = `gym-buddy-${P.id}-backup-${ymd(new Date())}.json`;
       document.body.appendChild(link); link.click(); link.remove();
       msg("Backup file saved to your downloads.");
     } catch (err) { msg("Download didn't work here. Use Copy backup text instead."); }
@@ -463,7 +493,7 @@ document.addEventListener("click", e => {
   }
   if (a === "copy") { navigator.clipboard.writeText(backupText()).then(() => msg("Backup copied. Paste it somewhere safe, like a note to yourself."), () => msg("Copy didn't work here. Try Download backup file.")); return; }
   if (a === "restore") { const t = $("#paste").value.trim(); if (t) restore(t); else $("#paste").focus(); return; }
-  if (a === "reset") { dialog(`<h2>Delete all workouts and weights?</h2><p>This removes ${state.sessions.length} sessions and ${state.weights.length} weigh-ins from this phone and sets every ladder back to step 1.</p><div class="row end"><button class="ghost" data-a="no">Keep my data</button><button class="danger-btn" data-a="yes">Delete everything</button></div>`, x => { if (x === "yes") { state = blank(); save(); go("today"); } }); return; }
+  if (a === "reset") { dialog(`<h2>Delete all ${esc(P.name)} workouts?</h2><p>This removes ${state.sessions.length} ${esc(P.name)} sessions${P.weighIns ? ` and ${state.weights.length} weigh-ins` : ""} from this phone and sets its ladders back to step 1. The other plan keeps its data.</p><div class="row end"><button class="ghost" data-a="no">Keep my data</button><button class="danger-btn" data-a="yes">Delete everything</button></div>`, x => { if (x === "yes") { state = blank(); save(); go("today"); } }); return; }
 });
 $("#rest-add").onclick = () => { if (timer) { timer.end += 15000; timer.total = Math.max(timer.total, timer.end - Date.now()); tick(); } };
 $("#rest-skip").onclick = () => { timer = null; tick(); };
@@ -472,12 +502,31 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) tick
 addEventListener("hashchange", () => go(location.hash.slice(1)));
 addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (view === "more") render(); });
 
+// Switch plans: the current plan's data is already saved under its own key; load the other one.
+function switchPlan(id, quiet) {
+  if (!PROGRAMS[id]) return;
+  save(); timer = null; tick();
+  try { localStorage.setItem(PLAN_KEY, id); } catch (e) {}
+  usePlan(id); state = load(); lastKey = "";
+  if (!quiet) { go(view === "more" ? "more" : "today"); window.scrollTo(0, 0); }
+}
+function askPlan(first) {
+  dialog(`<h2>${first ? "Which plan is this phone for?" : "Switch plan"}</h2>${first ? `<p class="dim">You can switch any time in Settings or from the top bar. Each plan keeps its own workouts.</p>` : ""}
+    ${Object.values(PROGRAMS).map(x => `<button class="plan-pick ${x.id === P.id ? "on" : ""}" data-a="pick" data-p="${x.id}"><b>${esc(x.name)}</b> <span>${esc(x.sub)}</span><small>${esc(x.blurb)}</small></button>`).join("")}`,
+    (a, b) => { if (a === "pick") { try { localStorage.setItem(PLAN_KEY, b.dataset.p); } catch (e) {} if (b.dataset.p !== P.id) switchPlan(b.dataset.p); } });
+}
+
 function start(data) {
-  state = load(data);
-  window.claude?.hot?.snapshot?.(() => state);
+  // Phones that used version 1 have data under gymbuddy.v1 and no plan saved: they stay on Calisthenics.
+  const saved = data?.plan || storedPlan();
+  const first = !saved && !hasData(PROGRAMS.gym.key) && !hasData(PROGRAMS.tone.key);
+  usePlan(saved || (hasData(PROGRAMS.tone.key) && !hasData(PROGRAMS.gym.key) ? "tone" : "gym"));
+  state = load(data?.plan ? data.state : data);
+  window.claude?.hot?.snapshot?.(() => ({ plan: P.id, state }));
   go(location.hash.slice(1));
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
   try { navigator.storage?.persist?.(); } catch (e) {}
+  if (first) askPlan(true);
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
 }

@@ -154,3 +154,14 @@ nav::before{content:"";position:absolute;top:0;left:calc(var(--i,0) * 25% + 12.5
 @keyframes shake{20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
 @keyframes slide{from{padding-left:0}}
 @keyframes fly{0%{opacity:1;transform:translate(0,0) rotate(0)}80%{opacity:1}100%{opacity:0;transform:translate(var(--dx),calc(var(--dy) + 120px)) rotate(var(--r))}}
+
+/* Plan switch: header chip, picker, and the Toning plan's berry colours */
+.chip{min-height:36px;padding:0 12px 0 14px;border-radius:999px;background:var(--soft);color:var(--acc);font-size:14px;margin-left:auto}
+.chip::after{content:"";display:inline-block;width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 0 3px 8px}
+.plan-pick{display:block;width:100%;text-align:left;background:var(--soft);color:var(--ink);padding:12px 14px;margin-top:10px;min-height:64px;border:2px solid transparent}
+.plan-pick.on{border-color:var(--acc)}.plan-pick span{color:var(--dim);font-weight:600}.plan-pick small{display:block;color:var(--dim);font-weight:400;font-size:14px;margin-top:2px}
+:root[data-prog=tone]{--bg:light-dark(#ffffff,#141012);--ink:light-dark(#1a1216,#f7eef2);--dim:light-dark(#6e5d66,#b9a6b0);--acc:#c2185b;--soft:light-dark(#fdeef4,#2a1420);--line:light-dark(#efdbe4,#3a2630)}
+:root[data-prog=tone] .hero{background:linear-gradient(150deg,#e8457f 0%,#c2185b 45%,#8e1045 100%)}
+:root[data-prog=tone] .hero .kicker,:root[data-prog=tone] .hero .dim{color:#ffe0ec}
+:root[data-prog=tone] .hero .big{color:#a3164f}
+:root[data-prog=tone] .rest.last b{color:#f48fb1}

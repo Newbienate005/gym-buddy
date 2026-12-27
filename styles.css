@@ -93,10 +93,10 @@ button.x{background:none;color:var(--dim);font-size:22px;padding:0;min-width:44p
 .tips li::before{content:"";position:absolute;left:4px;top:.5em;width:9px;height:5px;border:solid var(--ok);border-width:0 0 2.5px 2.5px;transform:rotate(-45deg)}
 .tag{font-size:13px;font-weight:700;background:var(--acc);color:#fff;border-radius:999px;padding:4px 10px;white-space:nowrap}
 .empty{text-align:center;padding:48px 0}
-nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:6}
-nav button{background:none;color:var(--dim);border-radius:0;min-height:60px;font-size:14px}
+nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav button{background:none;color:var(--dim);border-radius:0;min-height:60px;font-size:14px;padding-left:2px;padding-right:2px}
 nav button.on{color:var(--acc)}
-nav::before{content:"";position:absolute;top:0;left:calc(var(--i,0) * 25% + 12.5% - 20px);width:40px;height:3px;border-radius:0 0 3px 3px;background:var(--acc)}
+nav::before{content:"";position:absolute;top:0;left:calc(var(--i,0) * 20% + 10% - 20px);width:40px;height:3px;border-radius:0 0 3px 3px;background:var(--acc)}
 .rest{position:fixed;left:12px;right:12px;bottom:calc(70px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;background:var(--ink);color:var(--bg);border-radius:16px;padding:8px 8px 8px 16px;z-index:7;max-width:696px;margin:0 auto}
 .rest[hidden]{display:none}
 .rest b{font-size:28px;flex:1;font-variant-numeric:tabular-nums}
@@ -165,3 +165,27 @@ nav::before{content:"";position:absolute;top:0;left:calc(var(--i,0) * 25% + 12.5
 :root[data-prog=tone] .hero .kicker,:root[data-prog=tone] .hero .dim{color:#ffe0ec}
 :root[data-prog=tone] .hero .big{color:#a3164f}
 :root[data-prog=tone] .rest.last b{color:#f48fb1}
+
+/* Skill guides */
+.skills-list{display:grid;gap:12px}
+.skill-card{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--soft);color:var(--ink);border-radius:16px;padding:12px;min-height:auto}
+.skill-card .demo{width:96px;flex:none;margin:0}
+.skill-card .stxt{flex:1;min-width:0}
+.skill-card b{display:block;font-size:17px}
+.skill-card .dim{font-size:14px}
+.skill-card .bar{margin-top:8px}
+.back{margin-bottom:8px}
+.skill-steps{list-style:none;padding:0;margin:0}
+.skill-steps>li{padding:14px 0;border-bottom:1px solid var(--line)}
+.skill-steps>li.on{border-left:4px solid var(--acc);padding-left:12px}
+.skill-steps>li.done .sn{color:var(--ok)}
+.skill-steps .sn{font-size:14px;font-weight:700;color:var(--dim);margin:0}
+.skill-steps h3{margin:2px 0 6px}
+.skill-steps .demo{max-width:300px}
+.skill-steps li:not(.on) .demo{max-width:170px;margin-left:0}
+.pass{background:var(--soft);border-radius:12px;padding:10px 12px;margin:8px 0;font-size:15px}
+.pass b{color:var(--acc)}
+.from{font-size:14px;color:var(--dim);margin:6px 0}
+.skill-steps .row{margin-top:10px}
+.done-card{background:var(--soft);border-radius:16px;padding:14px 16px;margin-top:12px}
+.skill-card .bar{background:var(--line);margin-bottom:0}

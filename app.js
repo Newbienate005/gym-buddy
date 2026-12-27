@@ -178,9 +178,34 @@ function dialog(html, onClick) {
 }
 
 // ---------- views ----------
-let view = "today";
-const views = ["today", "history", "moves", "more"];
-function go(v) { view = views.includes(v) ? v : "today"; render(); }
+let view = "today", openSkill = null;
+const views = ["today", "history", "moves", "skills", "more"];
+function go(v) {
+  const [base, sub] = String(v || "").split("/");
+  view = views.includes(base) ? base : "today";
+  openSkill = view === "skills" && SKILL[sub] ? sub : null;
+  render();
+}
+
+// ---------- skill guides ----------
+// Progress is kept under its own key for each plan (for example gymbuddy.v1.skills), apart from workout data.
+const SKILL = Object.fromEntries(SKILLS.map(s => [s.id, s]));
+const skillKey = () => KEY + ".skills";
+function loadSkills() {
+  try { const o = JSON.parse(localStorage.getItem(skillKey()) || "{}"); return cleanSkills(o); } catch (e) { return {}; }
+}
+function cleanSkills(o) {
+  const out = {};
+  if (o && typeof o === "object") for (const id in o) if (SKILL[id]) out[id] = Math.max(0, Math.min(SKILL[id].steps.length, o[id] | 0));
+  return out;
+}
+let skills = {};
+function saveSkills() { try { localStorage.setItem(skillKey(), JSON.stringify(skills)); } catch (e) {} }
+// Is this guide step the same move as a step on one of the current plan's ladders?
+function ladderLink(st) {
+  for (const l of LADDERS) { const i = l.steps.findIndex(x => x.n === st.n); if (i >= 0) return { l, i }; }
+  return null;
+}
 
 function dayList(d) {
   return d.plan.map(([lid, n]) => `<li><span>${esc(stepOf(lid, state.steps[lid]).n)}</span><span class="dim">${n} × ${rangeOf(lid, state.steps[lid]).join("–")} ${unitWord(lid)}</span></li>`).join("");
@@ -330,6 +355,60 @@ function renderMoves() {
   <section class="note"><h2>${esc(P.equip[0])}</h2><p>${esc(P.equip[1])}</p></section>`;
 }
 
+function renderSkills() {
+  return `<section><h1>Skill guides</h1><p class="dim">Step-by-step routes to harder moves. Each step has a test to pass before you move on, so you build up slowly and safely.</p></section>
+  <section class="skills-list">${SKILLS.map(s => {
+    const at = skills[s.id], n = s.steps.length, st = s.steps[Math.min(at ?? 0, n - 1)];
+    const status = at === undefined ? "Not started" : at >= n ? "Done, nice work" : `Step ${at + 1} of ${n}: ${st.n}`;
+    return `<button class="skill-card" data-a="skill" data-s="${s.id}">
+      ${Demo.svg(s.steps[n - 1].demo, "Demo of " + s.name, true)}
+      <span class="stxt"><b>${esc(s.name)}</b><span class="dim">${esc(s.focus)} · ${esc(status)}</span>
+      ${at !== undefined ? `<span class="bar" aria-hidden="true"><i style="width:${Math.round(Math.min(at, n) / n * 100)}%"></i></span>` : ""}</span>
+    </button>`;
+  }).join("")}</section>
+  <section class="note"><h2>Slow and steady</h2><ul>
+    <li>Practise skills 2 or 3 times a week, straight after your warm-up while you're fresh. Work on one or two skills at a time.</li>
+    <li>Stop each set while your form is still clean. Tired reps teach the wrong shape.</li>
+    <li>Only move on when you pass the step's test. Each step often takes a few weeks, and that's normal.</li>
+    <li>${esc(SKILL_WRISTS)}</li>
+    <li>Sharp or joint pain means stop and go back a step. This app gives general guidance, not medical advice.</li>
+  </ul></section>
+  <section class="note"><h2>Not here yet</h2><p>Muscle-ups, front levers, back levers and pull-up skills need a bar, so they can join when you have one.</p></section>`;
+}
+
+function renderSkill() {
+  const s = SKILL[openSkill], n = s.steps.length, at = skills[s.id] ?? -1;
+  return `<section>
+    <button class="link back" data-a="nav" data-v="skills">← All skills</button>
+    <p class="kicker">${esc(s.focus)} · ${n} steps</p>
+    <h1>${esc(s.name)}</h1>
+    <p>${esc(s.sum)}</p>
+    <p class="pass"><b>Start when:</b> ${esc(s.start)}</p>
+  </section>
+  <section class="note"><h2>Keep safe</h2><ul>${s.safety.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>
+  <section>
+    <h2>Steps</h2>
+    ${at >= n ? `<div class="done-card"><b>You've finished this guide.</b> <span class="dim">Keep the last step in your training to hold on to it.</span></div>` : ""}
+    <ol class="skill-steps">${s.steps.map((st, i) => {
+      const on = i === at, link = ladderLink(st);
+      return `<li class="${on ? "on" : ""} ${i < at ? "done" : ""}">
+        <p class="sn">Step ${i + 1}${i < at ? " · passed" : ""}</p>
+        <h3>${esc(st.n)}</h3>
+        ${Demo.svg(st.demo, "Demo of " + st.n, !on)}
+        <p class="cue">${esc(st.how)}</p>
+        ${on ? `<ul class="tips">${st.tips.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+        <p class="dim small">Practise: ${esc(st.sets)}</p>
+        <p class="pass"><b>Move on when:</b> ${esc(st.pass)}</p>
+        ${link ? `<p class="from">Also step ${link.i + 1} of your ${esc(link.l.name)}${state.steps[link.l.id] === link.i ? ", where you are now" : ""}.</p>` : ""}
+        <div class="row">${on
+          ? `<span class="tag">You're here</span><button data-a="skillpass" data-s="${s.id}">${i === n - 1 ? "I've got it" : "I passed this step"}</button>`
+          : `<button class="ghost" data-a="skillstep" data-s="${s.id}" data-i="${i}">${at < 0 ? "Start here" : "Go to this step"}</button>`}</div>
+      </li>`;
+    }).join("")}</ol>
+    ${at >= 0 ? `<p class="center"><button class="link danger" data-a="skillreset" data-s="${s.id}">Clear my progress on this guide</button></p>` : ""}
+  </section>`;
+}
+
 let installEvt = null;
 function renderMore() {
   return `<section><h1>Settings and backup</h1></section>
@@ -366,18 +445,18 @@ function renderMore() {
     <button class="danger-btn" data-a="reset">Delete all ${esc(P.name)} workouts${P.weighIns ? " and weights" : ""}</button>
   </section>
   ${safety()}
-  <p class="dim small center">Gym buddy version 2 · ${esc(P.name)} plan · data stays on this device</p>`;
+  <p class="dim small center">Gym buddy version 3 · ${esc(P.name)} plan · data stays on this device</p>`;
 }
 
 function render() {
   const main = $("#main");
   const inWorkout = !!state.active;
   document.body.classList.toggle("working", inWorkout);
-  const key = inWorkout && view === "today" ? "workout" : view;
+  const key = inWorkout && view === "today" ? "workout" : view + (openSkill ? "/" + openSkill : "");
   const entering = key !== lastKey; lastKey = key;
   main.classList.remove("enter");
   main.innerHTML = (canSave ? "" : `<p class="banner">This preview can't save between visits. The installed app on your phone keeps everything.</p>`) +
-    (inWorkout && view === "today" ? renderWorkout() : { today: renderToday, history: renderHistory, moves: renderMoves, more: renderMore }[view]());
+    (inWorkout && view === "today" ? renderWorkout() : { today: renderToday, history: renderHistory, moves: renderMoves, skills: openSkill ? renderSkill : renderSkills, more: renderMore }[view]());
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.v === view));
   $("nav").style.setProperty("--i", views.indexOf(view));
   if (entering) { void main.offsetWidth; main.classList.add("enter"); if (key === "today") countUp(); }
@@ -400,14 +479,14 @@ function render() {
 }
 
 function msg(t) { const m = $("#msg"); if (m) m.textContent = t; }
-function backupText() { const c = JSON.parse(JSON.stringify(state)); c.plan = P.id; c.exported = new Date().toISOString(); return JSON.stringify(c, null, 1); }
+function backupText() { const c = JSON.parse(JSON.stringify(state)); c.plan = P.id; c.skillSteps = skills; c.exported = new Date().toISOString(); return JSON.stringify(c, null, 1); }
 function restore(text) {
   let data;
   try { data = JSON.parse(text); } catch (e) { dialog(`<h2>That backup didn't load</h2><p>The text isn't a Gym buddy backup. Check you copied all of it, then try again.</p><button data-a="ok">Close</button>`, () => {}); return; }
   if (!data || !Array.isArray(data.sessions)) { dialog(`<h2>That backup didn't load</h2><p>It has no workouts in it. Pick a file saved from Gym buddy's backup button.</p><button data-a="ok">Close</button>`, () => {}); return; }
   const bp = data.plan && PROGRAMS[data.plan] ? PROGRAMS[data.plan] : P;
   dialog(`<h2>Replace your ${esc(bp.name)} data with this backup?</h2><p>It has ${data.sessions.length} sessions. What's in the ${esc(bp.name)} plan on this phone now will be replaced.</p><div class="row end"><button class="ghost" data-a="no">Keep current data</button><button data-a="yes">Restore backup</button></div>`, a => {
-    if (a === "yes") { if (data.plan && PROGRAMS[data.plan] && data.plan !== P.id) switchPlan(data.plan, true); state = normalise(data); delete state.exported; delete state.plan; save(); go("today"); }
+    if (a === "yes") { if (data.plan && PROGRAMS[data.plan] && data.plan !== P.id) switchPlan(data.plan, true); const sk = data.skillSteps; state = normalise(data); delete state.exported; delete state.plan; delete state.skillSteps; save(); if (sk) { skills = cleanSkills(sk); saveSkills(); } go("today"); }
   });
 }
 
@@ -476,6 +555,19 @@ document.addEventListener("click", e => {
     dialog(`<h2>Delete ${esc(fmtDay(s.end || s.start))}, ${esc(D[s.day]?.title || "")}?</h2><p>Its ${s.sets.length} sets are removed from your history. This can't be undone unless you have a backup.</p><div class="row end"><button class="ghost" data-a="no">Keep it</button><button class="danger-btn" data-a="yes">Delete session</button></div>`, x => { if (x === "yes") { state.sessions = state.sessions.filter(y => y !== s); save(); render(); } });
     return;
   }
+  if (a === "skill") { location.hash = "skills/" + b.dataset.s; go("skills/" + b.dataset.s); window.scrollTo(0, 0); return; }
+  if (a === "skillstep") { skills[b.dataset.s] = +b.dataset.i; saveSkills(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (a === "skillpass") {
+    const s = SKILL[b.dataset.s], from = skills[s.id] ?? 0;
+    const r = b.getBoundingClientRect(); burst(r.left + r.width / 2, r.top, 30); buzz(40);
+    skills[s.id] = Math.min(s.steps.length, from + 1); saveSkills();
+    const y = window.scrollY; render(); window.scrollTo(0, y);
+    const nx = s.steps[from + 1];
+    dialog(nx ? `<h2>Step ${from + 1} passed</h2><p>Next: <b>${esc(nx.n)}</b>.</p><p class="cue">${esc(nx.how)}</p><p class="pass"><b>Move on when:</b> ${esc(nx.pass)}</p><button data-a="ok">Got it</button>`
+      : `<h2>${esc(s.name)}: done</h2><p>You've worked through every step. Keep practising it so you hold on to it.</p><button data-a="ok">Done</button>`, () => {});
+    return;
+  }
+  if (a === "skillreset") { const s = SKILL[b.dataset.s]; dialog(`<h2>Clear your ${esc(s.name)} progress?</h2><p>This only resets where you are in this guide. Your workouts aren't touched.</p><div class="row end"><button class="ghost" data-a="no">Keep it</button><button class="danger-btn" data-a="yes">Clear progress</button></div>`, x => { if (x === "yes") { delete skills[s.id]; saveSkills(); render(); } }); return; }
   if (a === "setstep") { state.steps[b.dataset.l] = +b.dataset.i; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (a === "plan") { if (b.dataset.p !== P.id) switchPlan(b.dataset.p); return; }
   if (a === "pickplan") { askPlan(); return; }
@@ -507,8 +599,8 @@ function switchPlan(id, quiet) {
   if (!PROGRAMS[id]) return;
   save(); timer = null; tick();
   try { localStorage.setItem(PLAN_KEY, id); } catch (e) {}
-  usePlan(id); state = load(); lastKey = "";
-  if (!quiet) { go(view === "more" ? "more" : "today"); window.scrollTo(0, 0); }
+  usePlan(id); state = load(); skills = loadSkills(); lastKey = "";
+  if (!quiet) { go(view === "more" || view === "skills" ? view : "today"); window.scrollTo(0, 0); }
 }
 function askPlan(first) {
   dialog(`<h2>${first ? "Which plan is this phone for?" : "Switch plan"}</h2>${first ? `<p class="dim">You can switch any time in Settings or from the top bar. Each plan keeps its own workouts.</p>` : ""}
@@ -522,6 +614,7 @@ function start(data) {
   const first = !saved && !hasData(PROGRAMS.gym.key) && !hasData(PROGRAMS.tone.key);
   usePlan(saved || (hasData(PROGRAMS.tone.key) && !hasData(PROGRAMS.gym.key) ? "tone" : "gym"));
   state = load(data?.plan ? data.state : data);
+  skills = loadSkills();
   window.claude?.hot?.snapshot?.(() => ({ plan: P.id, state }));
   go(location.hash.slice(1));
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});

@@ -14,10 +14,12 @@ A bodyweight workout log with two plans you can switch between: a 4-day calisthe
 - **Level-up prompt:** after two sessions where every target set reaches the top of the range, the app offers the next step.
 - **Rest timer** with vibration, weekly streak, weekly bodyweight log.
 - **Backup:** download or copy a JSON backup and restore it.
+- **Skill guides (Skills tab):** slow, step-by-step routes to the handstand push-up, L-sit, freestanding handstand, crow pose, tuck planche, pistol squat and one-arm push-up. Each step has a demo, form tips, how much to practise and a test to pass before moving on. Steps that match a ladder step say so. Progress is saved per plan under its own key (`gymbuddy.v1.skills`, `tonebuddy.v1.skills`), apart from workout data, and is included in backups.
 
 ## Files
 
 - `index.html`, `styles.css`, `app.js` — the app, plain HTML, CSS and JavaScript with no build step.
+- `skills.js` — the skill guides and their extra demos.
 - `data.js` — both plans: exercise ladders, days, rest times and colours. Edit this to change moves, ranges or days.
 - `sw.js` — offline cache. Bump `VERSION` whenever a file changes so phones pick up the update.
 - `manifest.webmanifest`, `icons/` — install details and app icons.

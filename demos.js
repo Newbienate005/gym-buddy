@@ -150,13 +150,16 @@ const Demo = (() => {
     return demo.props.map(p => {
       if (p[0] === "table") return `<path d="M${p[1]} ${p[3]}H${p[2]}M${p[1] + 6} ${p[3]}V${F}M${p[2] - 6} ${p[3]}V${F}"/>`;
       if (p[0] === "chair") { const back = p[4] === "l" ? p[1] : p[2]; return `<path d="M${p[1]} ${p[3]}H${p[2]}M${p[1] + 3} ${p[3]}V${F}M${p[2] - 3} ${p[3]}V${F}M${back} ${p[3]}V${p[3] - 30}"/>`; }
-      if (p[0] === "frame") return `<path d="M${p[1]} ${F}V8"/>`;
+      if (p[0] === "frame") return `<path d="M${p[1]} ${F}V${(demo.vb ? demo.vb[1] : 0) + 8}"/>`;
+      if (p[0] === "box") return `<path d="M${p[1]} ${F}V${p[3]}H${p[2]}V${F}"/>`;
+      if (p[0] === "pad") return `<path d="M${p[1]} ${F - 2}H${p[2]}"/>`;
       return "";
     }).join("");
   }
   function svg(id, label, still) {
     const d = DEMOS[id]; if (!d) return "";
-    return `<svg class="demo${still ? " still" : ""}" data-demo="${id}" viewBox="0 0 ${DEMO_SIZE.w} ${DEMO_SIZE.h}" role="img" aria-label="${String(label).replace(/[&<>"]/g, "")}">
+    const vb = (d.vb || [0, 0, DEMO_SIZE.w, DEMO_SIZE.h]).join(" ");
+    return `<svg class="demo${still ? " still" : ""}" data-demo="${id}" viewBox="${vb}" role="img" aria-label="${String(label).replace(/[&<>"]/g, "")}">
       <path class="floor" d="M6 ${DEMO_SIZE.floor + 1}H194"/><g class="props">${props(d)}</g>
       <path class="towel" d=""/><path class="far" d=""/><path class="fig" d=""/><circle class="head" r="${BODY.head}"/></svg>`;
   }

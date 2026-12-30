@@ -13,6 +13,7 @@ A bodyweight workout log with two plans you can switch between: a 4-day calisthe
 - **Workout log:** reps or seconds per set, plus how it felt (Easy, Good, Hard, Hurt).
 - **Level-up prompt:** after two sessions where every target set reaches the top of the range, the app offers the next step.
 - **Rest timer** with vibration, weekly streak, weekly bodyweight log.
+- **Share progress:** a Share my progress button on Today, History and the workout-saved screen draws a picture card of the current plan's stats (workouts logged, weeks in a row, sessions this week, reps, current ladder steps and up to two skill guides) in that plan's colours, and opens the phone's share sheet. Where a browser can't share pictures, the card can be saved or the stats shared or copied as text. Nothing else from the phone goes in it.
 - **Backup:** download or copy a JSON backup and restore it.
 - **Skill guides (Skills tab):** slow, step-by-step routes to the handstand push-up, L-sit, freestanding handstand, crow pose, tuck planche, pistol squat and one-arm push-up. Each step has a demo, form tips, how much to practise and a test to pass before moving on. Steps that match a ladder step say so. Progress is saved per plan under its own key (`gymbuddy.v1.skills`, `tonebuddy.v1.skills`), apart from workout data, and is included in backups.
 

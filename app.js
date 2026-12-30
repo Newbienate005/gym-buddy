@@ -1,6 +1,7 @@
 {
 const PLAN_KEY = "gymbuddy.plan";
 const $ = s => document.querySelector(s);
+const SHARE_ICON = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>`;
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // The active plan. Each plan keeps its own ladders, days and saved data under its own key.
 let P, KEY, LADDERS, DAYS, L, D;
@@ -229,6 +230,7 @@ function renderToday() {
     <div><b data-count="${w}">${w}</b><span>of ${P.perWeek} sessions this week</span></div>
     <div><b data-count="${s}">${s}</b><span>${s === 1 ? "week" : "weeks"} in a row</span></div>
     <div><b data-count="${state.sessions.length}">${state.sessions.length}</b><span>sessions logged</span></div>
+    ${state.sessions.length ? `<button class="ghost share-btn" data-a="share">${SHARE_ICON}Share my progress</button>` : ""}
   </section>
   <section>
     <h2>Your week</h2>
@@ -322,7 +324,7 @@ function renderHistory() {
   if (!state.sessions.length) return `<section class="empty"><h1>No workouts yet</h1><p>Finish your first session and it shows up here, grouped by week.</p><button class="big" data-a="nav" data-v="today">Go to today</button></section>`;
   const groups = new Map();
   [...state.sessions].reverse().forEach(s => { const k = weekStart(s.end || s.start); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); });
-  let html = `<section><h1>History</h1></section>`;
+  let html = `<section class="hist-top"><h1>History</h1><button class="ghost share-btn" data-a="share">${SHARE_ICON}Share my progress</button></section>`;
   for (const [k, list] of groups) {
     html += `<section><h2>Week of ${esc(new Date(k).toLocaleDateString(undefined, { day: "numeric", month: "short" }))} <span class="dim">· ${list.length} ${list.length === 1 ? "session" : "sessions"}</span></h2>`;
     for (const s of list) {
@@ -509,7 +511,118 @@ function finish() {
     });
   };
   if (ups.length) askUp(0);
-  else { render(); dialog(`${summary}<p class="dim">Next time: ${esc(nextDay().name)}, ${esc(nextDay().title)}.</p><button data-a="ok">Done</button>`, () => {}); }
+  else { render(); dialog(`${summary}<p class="dim">Next time: ${esc(nextDay().name)}, ${esc(nextDay().title)}.</p><div class="row end"><button class="ghost" data-a="share">Share my progress</button><button data-a="ok">Done</button></div>`, a => { if (a === "share") setTimeout(openShare); }); }
+}
+
+// ---------- share progress ----------
+// Draws a progress card picture from this plan's own stats (nothing else from the phone) and hands it
+// to the phone's share sheet. Where a browser can't share files, the picture can be saved or the stats shared as text.
+const CARD_BG = { gym: ["#ff6a3d", "#e8431b", "#c22d0e"], tone: ["#e8457f", "#c2185b", "#8e1045"] };
+function progressStats() {
+  const reps = state.sessions.flatMap(x => x.sets).filter(x => L[x.ex] && L[x.ex].unit === "reps").reduce((a, x) => a + (+x.val || 0), 0);
+  const ladders = LADDERS.map(l => ({ l, i: state.steps[l.id] || 0, n: l.steps.length }))
+    .sort((a, b) => b.i / (b.n - 1 || 1) - a.i / (a.n - 1 || 1)).slice(0, 4);
+  const sk = SKILLS.filter(s => skills[s.id] !== undefined).map(s => ({ s, at: skills[s.id], n: s.steps.length }))
+    .sort((a, b) => b.at / b.n - a.at / a.n).slice(0, 2);
+  return { total: state.sessions.length, streak: streak(), week: thisWeek(), reps, ladders, sk };
+}
+function progressText(st) {
+  const lines = [`My ${P.name} progress on Gym buddy:`,
+    `${st.total} ${st.total === 1 ? "workout" : "workouts"} logged`,
+    `${st.streak} ${st.streak === 1 ? "week" : "weeks"} in a row`,
+    `${st.week} of ${P.perWeek} sessions this week`,
+    `${st.reps} reps done`];
+  st.ladders.forEach(x => lines.push(`${x.l.focus}: ${stepOf(x.l.id, x.i).n} (step ${x.i + 1} of ${x.n})`));
+  st.sk.forEach(x => lines.push(x.at >= x.n ? `${x.s.name}: done` : `${x.s.name}: step ${x.at + 1} of ${x.n}`));
+  return lines.join("\n");
+}
+function drawCard(st) {
+  const W = 1080, H = 1350, c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext && c.getContext("2d");
+  if (!g) return null;
+  const F = (w, s) => `${w} ${s}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  const bg = CARD_BG[P.id] || CARD_BG.gym, grad = g.createLinearGradient(0, 0, W * 0.6, H);
+  grad.addColorStop(0, bg[0]); grad.addColorStop(0.45, bg[1]); grad.addColorStop(1, bg[2]);
+  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  g.strokeStyle = "rgba(255,255,255,.13)"; g.lineWidth = 46; g.lineCap = g.lineJoin = "round";
+  [[70, 200], [200, 330]].forEach(([a, b]) => { g.beginPath(); g.moveTo(700, b); g.lineTo(910, a); g.lineTo(1120, b); g.stroke(); });
+  const box = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  const fit = (t, max) => { t = String(t); if (g.measureText(t).width <= max) return t; while (t.length > 1 && g.measureText(t + "…").width > max) t = t.slice(0, -1); return t.trimEnd() + "…"; };
+  const text = (t, x, y, font, color, max, align) => { g.font = font; g.fillStyle = color; g.textAlign = align || "left"; g.fillText(max ? fit(t, max) : t, x, y); };
+  const soft = "rgba(255,255,255,.8)";
+  text(`GYM BUDDY · ${P.name.toUpperCase()}`, 80, 130, F(800, 32), soft);
+  text("My progress", 80, 240, F(900, 104), "#fff");
+  text(new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }), 80, 300, F(600, 34), soft);
+  const tiles = [[st.total, st.total === 1 ? "workout logged" : "workouts logged"], [st.streak, st.streak === 1 ? "week in a row" : "weeks in a row"],
+    [`${st.week}/${P.perWeek}`, "sessions this week"], [st.reps.toLocaleString(), "reps done"]];
+  tiles.forEach(([n, label], i) => {
+    const x = 80 + (i % 2) * 470, y = 360 + Math.floor(i / 2) * 230;
+    box(x, y, 450, 205, 34); g.fillStyle = "rgba(255,255,255,.15)"; g.fill();
+    text(n, x + 36, y + 120, F(900, 96), "#fff", 380);
+    text(label, x + 36, y + 170, F(700, 32), soft, 380);
+  });
+  let y = 860;
+  const rows = st.ladders.map(x => ({ k: x.l.focus, v: stepOf(x.l.id, x.i).n, f: x.n > 1 ? x.i / (x.n - 1) : 1, s: `${x.i + 1}/${x.n}` }))
+    .concat(st.sk.map(x => ({ k: "Skill", v: x.s.name, f: Math.min(x.at, x.n) / x.n, s: x.at >= x.n ? "done" : `${x.at + 1}/${x.n}` })));
+  text("Where I'm at", 80, y - 30, F(800, 38), "#fff");
+  rows.slice(0, 5).forEach(r => {
+    text(r.k, 80, y + 34, F(700, 26), soft, 320);
+    g.font = F(700, 32); text(r.v, 420, y + 34, F(700, g.measureText(r.v).width > 480 ? 27 : 32), "#fff", 480);
+    text(r.s, W - 80, y + 34, F(800, 28), soft, 90, "right");
+    box(420, y + 52, 580, 10, 5); g.fillStyle = "rgba(255,255,255,.22)"; g.fill();
+    box(420, y + 52, Math.max(10, 580 * r.f), 10, 5); g.fillStyle = "#fff"; g.fill();
+    y += 78;
+  });
+  text("Tracked with Gym buddy", W / 2, H - 52, F(700, 28), "rgba(255,255,255,.7)", 900, "center");
+  return c;
+}
+let shareUrl = null;
+function openShare() {
+  const st = progressStats(), txt = progressText(st);
+  let canvas = null;
+  try { canvas = drawCard(st); } catch (e) {}
+  const name = `gym-buddy-${P.id}-progress-${ymd(new Date())}.png`;
+  const made = blob => {
+    if (!blob) { dialog(`<h2>The picture didn't work here</h2><p>You can still share your progress as text.</p><div class="row end"><button class="ghost" data-a="no">Close</button><button data-a="text">Share as text</button></div>`, a => { if (a === "text") shareText(txt, () => {}); }); return; }
+    if (shareUrl) URL.revokeObjectURL(shareUrl);
+    shareUrl = URL.createObjectURL(blob);
+    const file = typeof File === "function" ? new File([blob], name, { type: "image/png" }) : null;
+    let files = false;
+    try { files = !!(file && navigator.canShare && navigator.canShare({ files: [file] })); } catch (e) {}
+    const say = t => { const m = $("#share-msg"); if (m) m.textContent = t; };
+    dialog(`<h2>Share your progress</h2>
+      <img class="share-img" src="${shareUrl}" alt="${esc(txt.replace(/:\n/, ": ").replace(/\n/g, ". "))}">
+      <p class="dim small">Only these stats go in the picture. Your full history stays on this phone.</p>
+      <div class="share-btns">
+        ${files ? `<button data-a="sharepic">Share picture</button>` : ""}
+        <button class="${files ? "ghost" : ""}" data-a="savepic">Save picture</button>
+        <button class="ghost" data-a="sharetxt">${navigator.share ? "Share as text" : "Copy as text"}</button>
+      </div>
+      <p id="share-msg" class="dim small" role="status"></p>
+      <button class="link" data-a="done">Done</button>`, a => {
+      if (a === "done") return;
+      if (a === "sharepic") {
+        navigator.share({ files: [file], title: "My Gym buddy progress", text: `My ${P.name} progress on Gym buddy` })
+          .then(() => say("Shared."), err => { if (err?.name !== "AbortError") say("Sharing didn't work here. Try Save picture, then share it from your gallery."); });
+      }
+      if (a === "savepic") {
+        try { const link = document.createElement("a"); link.href = shareUrl; link.download = name; document.body.appendChild(link); link.click(); link.remove(); say("Picture saved to your downloads."); }
+        catch (e) { say("Saving didn't work here. Press and hold the picture to save it."); }
+      }
+      if (a === "sharetxt") shareText(txt, say);
+      return false;
+    });
+  };
+  if (canvas && canvas.toBlob) canvas.toBlob(made, "image/png"); else made(null);
+}
+function shareText(txt, say) {
+  if (navigator.share) { navigator.share({ title: "My Gym buddy progress", text: txt }).then(() => say("Shared."), err => { if (err?.name !== "AbortError") copyText(txt, say); }); return; }
+  copyText(txt, say);
+}
+function copyText(txt, say) {
+  if (!navigator.clipboard) { say("Copying didn't work here. Try Save picture instead."); return; }
+  navigator.clipboard.writeText(txt).then(() => say("Copied. Paste it into any chat."), () => say("Copying didn't work here. Try Save picture instead."));
 }
 
 // ---------- events ----------
@@ -550,6 +663,7 @@ document.addEventListener("click", e => {
   }
   if (a === "cancel") { dialog(`<h2>Discard this workout?</h2><p>The ${state.active.sets.length} sets you logged today won't be saved.</p><div class="row end"><button class="ghost" data-a="no">Keep going</button><button class="danger-btn" data-a="yes">Discard workout</button></div>`, x => { if (x === "yes") { state.active = null; timer = null; tick(); save(); render(); } }); return; }
   if (a === "finish") { finish(); return; }
+  if (a === "share") { openShare(); return; }
   if (a === "delsess") {
     const s = state.sessions.find(x => x.id === b.dataset.id);
     dialog(`<h2>Delete ${esc(fmtDay(s.end || s.start))}, ${esc(D[s.day]?.title || "")}?</h2><p>Its ${s.sets.length} sets are removed from your history. This can't be undone unless you have a backup.</p><div class="row end"><button class="ghost" data-a="no">Keep it</button><button class="danger-btn" data-a="yes">Delete session</button></div>`, x => { if (x === "yes") { state.sessions = state.sessions.filter(y => y !== s); save(); render(); } });

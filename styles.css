@@ -189,3 +189,10 @@ nav::before{content:"";position:absolute;top:0;left:calc(var(--i,0) * 20% + 10% 
 .skill-steps .row{margin-top:10px}
 .done-card{background:var(--soft);border-radius:16px;padding:14px 16px;margin-top:12px}
 .skill-card .bar{background:var(--line);margin-bottom:0}
+/* share progress */
+.share-btn{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:8px;width:100%}
+.hist-top .share-btn{margin-top:6px}
+.ico{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;flex:none}
+.share-img{display:block;width:100%;max-width:300px;margin:4px auto 12px;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.2)}
+.share-btns{display:flex;flex-direction:column;gap:8px}
+.sheet .link{display:block;margin:4px auto 0}

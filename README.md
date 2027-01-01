@@ -10,6 +10,8 @@ A bodyweight workout log with two plans you can switch between: a 4-day calisthe
 
 ## Features
 - **Exercise ladders:** each move runs from easy to hard (for example incline push-up → full push-up → decline → archer).
+- **No table needed:** push-ups start on a bed edge, and back and biceps work uses towel rows on a closed door (knot the towel and shut it in a door that opens away from you). Steps that replaced the old table moves keep their old names in older history.
+- **Obliques:** a side plank ladder (knees, full, top leg lifted) on the abs days of both plans.
 - **Workout log:** reps or seconds per set, plus how it felt (Easy, Good, Hard, Hurt).
 - **Level-up prompt:** after two sessions where every target set reaches the top of the range, the app offers the next step.
 - **Rest timer** with vibration, weekly streak, weekly bodyweight log.
@@ -31,4 +33,4 @@ Serve the folder with any static server, for example `python -m http.server`, th
 
 ## Safety
 
-The app gives general training guidance only, not medical or diet advice. Check that any table or chair holds your weight before rows or dips.
+The app gives general training guidance only, not medical or diet advice. For towel door rows, use only a door that opens away from you, closed firmly, and test the towel with a hard lean first. Check any chair holds your weight and can't slide before dips or push-ups.

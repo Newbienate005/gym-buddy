@@ -4,14 +4,15 @@
 const DEMO_SIZE = { w: 200, h: 120, floor: 110 };
 const BODY = { torso: 34, neck: 12, head: 8, thigh: 24, shin: 24, upper: 18, fore: 17 };
 
-// Props: table(x1,x2,top), chair(x1,x2,seat,back side), frame(x), towel (drawn hand to foot)
+// Props: table(x1,x2,top), bed(x1,x2,top), chair(x1,x2,seat,back side), frame(x), towel (drawn hand to foot),
+// door(x,y): a closed door edge with the towel drawn from the hand to the knot at (x,y)
 // pk(): a straight body from the foot at an angle (degrees above level), so planks never sag.
 function pk(foot, elev, hand, more) {
   const L = BODY.torso + BODY.thigh + BODY.shin, a = elev * Math.PI / 180;
   return Object.assign({ s: [foot[0] + Math.cos(a) * L, foot[1] - Math.sin(a) * L], t: -elev, h1: hand, f1: foot }, more || {});
 }
 const DEMOS = {
-  pushInc: { props: [["table", 108, 176, 72]], bend: { arm: 1, leg: -1 }, keys: [pk([52, 107], 52, [120, 72]), pk([52, 107], 34, [120, 72])] },
+  pushInc: { props: [["bed", 108, 190, 84]], bend: { arm: 1, leg: -1 }, keys: [pk([50, 107], 43, [120, 84]), pk([50, 107], 26, [118, 84])] },
   pushFull: { props: [], bend: { arm: 1, leg: -1 }, keys: [pk([40, 107], 25, [122, 107]), pk([40, 107], 9, [122, 107])] },
   pushDec: { props: [["chair", 18, 50, 66, "l"]], bend: { arm: 1, leg: -1 }, keys: [pk([38, 64], -4, [119, 107]), pk([38, 64], -21, [119, 107])] },
   pushArcher: { props: [], bend: { arm: 1, leg: -1 }, keys: [pk([40, 107], 25, [122, 107], { h2: [150, 107] }), pk([40, 107], 9, [122, 107], { h2: [150, 107] })] },
@@ -98,6 +99,21 @@ Object.assign(DEMOS, {
     { s: [118, 101], t: 0, h1: [84, 102], f1: [36, 105] },
     { s: [116.3, 90.5], t: -18, h1: [83, 93], f1: [36, 105] }] }
 });
+
+// No-table moves: towel rows on a closed door, and side planks for the obliques.
+// toward(): a hand point d units from the shoulder toward the towel knot.
+function toward(s, knot, d) { const dx = knot[0] - s[0], dy = knot[1] - s[1], m = Math.hypot(dx, dy); return [s[0] + dx / m * d, s[1] + dy / m * d]; }
+function lean(foot, elev, knot, reach, more) { const k = pk(foot, elev, [0, 0], more); k.h1 = toward(k.s, knot, reach); return k; }
+const KNOT = [152, 52];
+Object.assign(DEMOS, {
+  doorRow: { props: [["door", ...KNOT]], bend: { arm: 1, leg: -1 }, keys: [lean([122, 107], 117, KNOT, 34.9), lean([122, 107], 104, KNOT, 15)] },
+  doorRowLow: { props: [["door", ...KNOT]], bend: { arm: 1, leg: -1 }, keys: [lean([136, 107], 129, KNOT, 34.9), lean([136, 107], 112, KNOT, 15)] },
+  doorCurl: { props: [["door", ...KNOT]], bend: { arm: -1, leg: -1 }, keys: [lean([136, 107], 129, KNOT, 34.9), lean([136, 107], 121, [150, -20], 14)] },
+  sidePlankKnee: { props: [], bend: { arm: -1, leg: -1 }, hold: 0, keys: [pkK([70, 107], 15, [144, 107], { h2: [128, 56] }), pkK([70, 107], 15.6, [144, 107], { h2: [128, 55] })] },
+  sidePlank: { props: [], bend: { arm: -1, leg: -1 }, hold: 0, keys: [pk([40, 107], 12.7, [137, 107], { h2: [124, 56] }), pk([40, 107], 13.4, [137, 107], { h2: [124, 55] })] },
+  sidePlankLeg: { props: [], bend: { arm: -1, leg: -1 }, hold: 0, keys: [pk([40, 107], 12.7, [137, 107], { h2: [124, 56], f2: [44, 82] }), pk([40, 107], 13.4, [137, 107], { h2: [124, 55], f2: [44, 81] })] }
+});
+DEMOS.doorRowOne = { props: [["door", ...KNOT]], bend: { arm: 1, leg: -1 }, keys: DEMOS.doorRow.keys.map(k => Object.assign({}, k, { h2: [k.s[0] + 7, k.s[1] + 12] })) };
 const STAND = { s: [100, 25], t: -90, h1: [101, 60], f1: [102, 107] };
 const CROUCH = { s: [116, 70], t: -40, h1: [122, 107], f1: [102, 107] };
 const JUMP = { s: [100, 17], t: -90, h1: [122, -8], f1: [102, 99] };
@@ -150,6 +166,8 @@ const Demo = (() => {
     return demo.props.map(p => {
       if (p[0] === "table") return `<path d="M${p[1]} ${p[3]}H${p[2]}M${p[1] + 6} ${p[3]}V${F}M${p[2] - 6} ${p[3]}V${F}"/>`;
       if (p[0] === "chair") { const back = p[4] === "l" ? p[1] : p[2]; return `<path d="M${p[1]} ${p[3]}H${p[2]}M${p[1] + 3} ${p[3]}V${F}M${p[2] - 3} ${p[3]}V${F}M${back} ${p[3]}V${p[3] - 30}"/>`; }
+      if (p[0] === "bed") return `<path d="M${p[1]} ${p[3]}H${p[2]}V${p[3] + 9}H${p[1]}ZM${p[1] + 5} ${p[3] + 9}V${F}M${p[2] - 5} ${p[3] + 9}V${F}"/>`;
+      if (p[0] === "door") return `<path d="M${p[1] + 3} ${F}V6"/><path d="M${p[1]} ${p[2] - 3}v6"/>`;
       if (p[0] === "frame") return `<path d="M${p[1]} ${F}V${(demo.vb ? demo.vb[1] : 0) + 8}"/>`;
       if (p[0] === "box") return `<path d="M${p[1]} ${F}V${p[3]}H${p[2]}V${F}"/>`;
       if (p[0] === "pad") return `<path d="M${p[1]} ${F - 2}H${p[2]}"/>`;
@@ -170,7 +188,8 @@ const Demo = (() => {
     el.querySelector(".fig").setAttribute("d", line(p.hip, p.s) + line(p.hip, ...p.l1) + line(p.s, ...p.a1));
     const h = el.querySelector(".head"); h.setAttribute("cx", p.head[0].toFixed(1)); h.setAttribute("cy", p.head[1].toFixed(1));
     const tw = el.querySelector(".towel");
-    tw.setAttribute("d", d.props.some(x => x[0] === "towel") ? line(p.a1[1], p.l1[1]) : "");
+    const door = d.props.find(x => x[0] === "door");
+    tw.setAttribute("d", d.props.some(x => x[0] === "towel") ? line(p.a1[1], p.l1[1]) : door ? line(p.a1[1], [door[1], door[2]]) : "");
   }
   let raf = 0;
   function run() {

@@ -267,7 +267,8 @@ function safety() {
   return `<section class="note">
     <h2>Train safely</h2>
     <ul>
-      <li>Before table rows, check the table can't tip or slide and holds your weight. Lean on it hard first. Same for chairs used for dips${P.id === "tone" ? " or hip thrusts" : ""}.</li>
+      <li>For towel door rows, only use a door that opens away from you, so each pull presses it into its frame. Close it firmly and lock it if you can, so nobody opens it mid-set. Use a thick towel with the knot on the far side and test it with a hard lean first.</li>
+      <li>Push your bed edge or chair back against a wall before incline push-ups, and check chairs for dips${P.id === "tone" ? " or hip thrusts" : ""} can't tip or slide.</li>
       <li>${esc(P.warmup)}</li>
       <li>Some muscle burn is normal. Sharp or joint pain isn't: stop that move and log the set as Hurt.</li>
       <li>${esc(P.food)} This app gives no diet or medical advice; see a professional if pain stays.</li>
@@ -330,7 +331,9 @@ function renderHistory() {
     for (const s of list) {
       const by = [];
       for (const x of s.sets) {
-        const name = L[x.ex] ? stepOf(x.ex, Math.min(x.step, L[x.ex].steps.length - 1)).n : x.ex;
+        const st = L[x.ex] ? stepOf(x.ex, Math.min(x.step, L[x.ex].steps.length - 1)) : null;
+        // New sets keep their move name. Older sets fall back to the step's old name if a table move was swapped out there.
+        const name = typeof x.n === "string" && x.n ? x.n : st ? st.was || st.n : x.ex;
         let g = by.find(y => y.name === name);
         if (!g) by.push(g = { name, vals: [], unit: L[x.ex] ? unitWord(x.ex) : "" });
         g.vals.push(x.val);
@@ -447,7 +450,7 @@ function renderMore() {
     <button class="danger-btn" data-a="reset">Delete all ${esc(P.name)} workouts${P.weighIns ? " and weights" : ""}</button>
   </section>
   ${safety()}
-  <p class="dim small center">Gym buddy version 3 · ${esc(P.name)} plan · data stays on this device</p>`;
+  <p class="dim small center">Gym buddy version 4 · ${esc(P.name)} plan · data stays on this device</p>`;
 }
 
 function render() {
@@ -495,7 +498,7 @@ function restore(text) {
 function finish() {
   const a = state.active;
   if (!a.sets.length) { state.active = null; save(); render(); return; }
-  const session = { id: a.id, day: a.day, start: a.start, end: Date.now(), sets: a.sets.map(({ ex, step, val, feel, t }) => ({ ex, step, val, feel, t })) };
+  const session = { id: a.id, day: a.day, start: a.start, end: Date.now(), sets: a.sets.map(({ ex, step, n, val, feel, t }) => ({ ex, step, n, val, feel, t })) };
   state.sessions.push(session);
   state.active = null; timer = null; tick();
   save();
@@ -644,7 +647,7 @@ document.addEventListener("click", e => {
     const val = Math.max(0, Math.round(+$("#val" + bi).value || 0));
     if (!val) { $("#val" + bi).focus(); return; }
     const feel = state.active.feel?.[bi] || "good";
-    state.active.sets.push({ b: bi, ex: lid, step: state.steps[lid], val, feel, t: Date.now() });
+    state.active.sets.push({ b: bi, ex: lid, step: state.steps[lid], n: stepOf(lid, state.steps[lid]).n, val, feel, t: Date.now() });
     justLogged = { b: bi }; buzz(20);
     if (state.active.sets.filter(x => x.b === bi).length === D[state.active.day].plan[bi][1]) { const r = b.getBoundingClientRect(); setTimeout(() => burst(r.left + r.width / 2, r.top, 18), 50); }
     save();

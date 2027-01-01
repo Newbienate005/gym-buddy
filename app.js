@@ -179,11 +179,13 @@ function dialog(html, onClick) {
 }
 
 // ---------- views ----------
-let view = "today", openSkill = null;
-const views = ["today", "history", "moves", "skills", "more"];
+let view = "today", openSkill = null, progTab = "dash";
+const views = ["today", "progress", "moves", "skills", "more"];
 function go(v) {
   const [base, sub] = String(v || "").split("/");
-  view = views.includes(base) ? base : "today";
+  // #history still works: it opens the Progress tab on its workout list.
+  progTab = base === "history" ? "history" : "dash";
+  view = base === "history" ? "progress" : views.includes(base) ? base : "today";
   openSkill = view === "skills" && SKILL[sub] ? sub : null;
   render();
 }
@@ -321,11 +323,14 @@ function renderWorkout() {
   </section>`;
 }
 
+function progTabs() {
+  return `<div class="ptabs feels" role="group" aria-label="Progress view">${[["progress", "Dashboard"], ["history", "Workout history"]].map(([v, t]) => `<button class="${(v === "history") === (progTab === "history") ? "on" : ""}" data-a="nav" data-v="${v}" aria-pressed="${(v === "history") === (progTab === "history")}">${t}</button>`).join("")}</div>`;
+}
 function renderHistory() {
   if (!state.sessions.length) return `<section class="empty"><h1>No workouts yet</h1><p>Finish your first session and it shows up here, grouped by week.</p><button class="big" data-a="nav" data-v="today">Go to today</button></section>`;
   const groups = new Map();
   [...state.sessions].reverse().forEach(s => { const k = weekStart(s.end || s.start); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); });
-  let html = `<section class="hist-top"><h1>History</h1><button class="ghost share-btn" data-a="share">${SHARE_ICON}Share my progress</button></section>`;
+  let html = `<section class="hist-top">${progTabs()}<h1>Workout history</h1><button class="ghost share-btn" data-a="share">${SHARE_ICON}Share my progress</button></section>`;
   for (const [k, list] of groups) {
     html += `<section><h2>Week of ${esc(new Date(k).toLocaleDateString(undefined, { day: "numeric", month: "short" }))} <span class="dim">· ${list.length} ${list.length === 1 ? "session" : "sessions"}</span></h2>`;
     for (const s of list) {
@@ -347,6 +352,169 @@ function renderHistory() {
     html += `</section>`;
   }
   return html;
+}
+
+// ---------- progress dashboard ----------
+// Everything here is worked out from what the app already saves for the current plan. Nothing new is stored.
+const when = s => s.end || s.start;
+const num = n => Number(n).toLocaleString();
+const shortDate = t => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+function lastWeeks(n) {
+  const out = []; let w = weekStart(Date.now());
+  for (let i = 0; i < n; i++) { out.unshift(w); w = weekStart(w - WEEK / 2); }
+  return out;
+}
+const daysAgo = n => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d.getTime(); };
+const okSet = x => L[x.ex] && +x.val > 0;
+// Column chart drawn as HTML rows. Each item: { v, label, tip, hi }.
+function columns(items, goal, unit, aria) {
+  const max = Math.max(goal || 0, ...items.map(x => x.v), 1);
+  return `<div class="cols" role="img" aria-label="${esc(aria)}">
+    ${goal ? `<i class="goal" style="--h:${(goal / max).toFixed(3)}"><span>Goal ${goal}</span></i>` : ""}
+    ${items.map(x => `<div class="col ${x.hi ? "hi" : ""} ${x.v ? "" : "zero"}" title="${esc(x.tip)}"><b>${x.v ? esc(x.short ?? num(x.v)) : ""}</b><i style="--h:${(x.v / max).toFixed(3)}"></i><span>${esc(x.label)}</span></div>`).join("")}
+  </div>`;
+}
+// Small line chart. pts: numbers in order. marks: indexes where the ladder step changed.
+function spark(pts, marks, aria) {
+  if (pts.length < 2) return "";
+  const lo = Math.min(...pts), hi = Math.max(...pts), span = hi - lo || 1;
+  const xy = pts.map((v, i) => [(i / (pts.length - 1) * 100).toFixed(2), (28 - (v - lo) / span * 24).toFixed(2)]);
+  const line = xy.map(p => p.join(",")).join(" ");
+  return `<svg class="spark" viewBox="0 0 100 32" preserveAspectRatio="none" role="img" aria-label="${esc(aria)}">
+    ${(marks || []).map(i => `<line class="mk" x1="${xy[i][0]}" x2="${xy[i][0]}" y1="0" y2="32"/>`).join("")}
+    <polygon class="area" points="0,32 ${line} 100,32"/><polyline points="${line}"/></svg>`;
+}
+function dashStats() {
+  const list = [...state.sessions].sort((a, b) => when(a) - when(b));
+  const weeks = lastWeeks(12), now = Date.now();
+  const perWeek = weeks.map(w => ({ w, s: list.filter(x => weekStart(when(x)) === w) }));
+  const sets = list.flatMap(x => x.sets.filter(okSet).map(y => Object.assign({ at: when(x) }, y)));
+  const unitOf = x => L[x.ex].unit;
+  const in28 = sets.filter(x => x.at >= daysAgo(27)), prev28 = sets.filter(x => x.at >= daysAgo(55) && x.at < daysAgo(27));
+  // Sets per muscle group, with the ladders' own focus names. Groups with the same name (two Abs ladders) add up.
+  const groups = [];
+  for (const l of LADDERS) { let g = groups.find(x => x.name === l.focus); if (!g) groups.push(g = { name: l.focus, ids: [] }); g.ids.push(l.id); }
+  groups.forEach(g => { g.now = in28.filter(x => g.ids.includes(x.ex)).length; g.before = prev28.filter(x => g.ids.includes(x.ex)).length; });
+  const timed = list.slice(-10).filter(x => x.end && x.end > x.start);
+  const avgMin = timed.length ? Math.round(timed.reduce((a, x) => a + (x.end - x.start), 0) / timed.length / 60000) : 0;
+  const feels = FEELS.map(f => ({ f, n: in28.filter(x => x.feel === f.id).length }));
+  const ladders = LADDERS.map(l => {
+    const cur = state.steps[l.id] || 0, runs = [];
+    for (const x of list) {
+      const mine = x.sets.filter(y => y.ex === l.id && okSet(y));
+      if (mine.length) runs.push({ at: when(x), step: Math.max(...mine.map(y => y.step | 0)), top: Math.max(...mine.map(y => +y.val)), total: mine.reduce((a, y) => a + +y.val, 0) });
+    }
+    const atCur = runs.filter(r => r.step === cur);
+    const best = atCur.reduce((b, r) => (!b || r.top > b.top ? r : b), null);
+    const recent = runs.slice(-12), marks = [];
+    recent.forEach((r, i) => { if (i && r.step !== recent[i - 1].step) marks.push(i); });
+    return { l, cur, runs, atCur, best, recent, marks, first: atCur[0] || null };
+  });
+  return {
+    list, weeks, perWeek, now,
+    total: list.length, streak: streak(), week: thisWeek(),
+    last28: list.filter(x => when(x) >= daysAgo(27)).length,
+    reps28: in28.filter(x => unitOf(x) === "reps").reduce((a, x) => a + +x.val, 0),
+    secs28: in28.filter(x => unitOf(x) === "secs").reduce((a, x) => a + +x.val, 0),
+    repsWeeks: weeks.map(w => sets.filter(x => weekStart(x.at) === w && unitOf(x) === "reps").reduce((a, x) => a + +x.val, 0)),
+    secsWeeks: weeks.map(w => sets.filter(x => weekStart(x.at) === w && unitOf(x) === "secs").reduce((a, x) => a + +x.val, 0)),
+    groups, avgMin, feels, ladders,
+    climbed: Object.values(state.steps).reduce((a, b) => a + b, 0),
+    days: new Set(list.map(x => ymd(new Date(when(x))))),
+    daySets: list.reduce((m, x) => { const k = ymd(new Date(when(x))); m[k] = (m[k] || 0) + x.sets.length; return m; }, {})
+  };
+}
+function headline(d) {
+  if (d.week >= P.perWeek) return `Week goal done: ${d.week} of ${P.perWeek} sessions`;
+  if (d.streak >= 2) return `${d.streak} weeks in a row`;
+  if (d.last28) return `${d.last28} ${d.last28 === 1 ? "workout" : "workouts"} in the last 4 weeks`;
+  return `${d.total} ${d.total === 1 ? "workout" : "workouts"} logged`;
+}
+function heatmap(d) {
+  // 12 weeks, Monday to Sunday, oldest week on the left.
+  const cells = [];
+  for (let day = 0; day < 7; day++) for (const w of d.weeks) {
+    const t = new Date(w); t.setDate(t.getDate() + day);
+    const k = ymd(t), n = d.daySets[k] || 0, future = t.getTime() > d.now;
+    cells.push(`<i class="${future ? "fut" : n ? (n >= 12 ? "l3" : n >= 7 ? "l2" : "l1") : ""}" title="${esc(fmtDay(t))}${n ? `: ${n} sets` : ""}"></i>`);
+  }
+  const active = d.weeks.reduce((a, w) => a + d.perWeek.find(x => x.w === w).s.length, 0);
+  return `<div class="heat" role="img" aria-label="${active} workouts in the last 12 weeks, shown as a calendar">${cells.join("")}</div>
+    <p class="heat-key"><span>12 weeks ago</span><span>Mon to Sun, top to bottom</span><span>This week</span></p>`;
+}
+function renderProgress() {
+  if (!state.sessions.length) return `<section class="hist-top">${progTabs()}</section><section class="empty"><h1>Your progress shows here</h1><p>Finish your first workout and this page fills in: workouts per week, reps, each muscle group and how each ladder is going.</p><button class="big" data-a="nav" data-v="today">Go to today</button></section>`;
+  const d = dashStats();
+  const wk = d.perWeek.map((x, i) => ({ v: x.s.length, hi: x.s.length >= P.perWeek, label: i === 11 ? "Now" : i % 3 === 0 ? shortDate(x.w) : "", tip: `Week of ${shortDate(x.w)}: ${x.s.length} of ${P.perWeek}` }));
+  const hitWeeks = d.perWeek.filter(x => x.s.length >= P.perWeek).length;
+  const rw = d.repsWeeks, thisR = rw[11], lastR = rw[10];
+  const change = lastR ? Math.round((thisR - lastR) / lastR * 100) : null;
+  const reps = rw.map((v, i) => ({ v, hi: i === 11, short: v >= 1000 ? (v / 1000).toFixed(1) + "k" : String(v), label: i === 11 ? "Now" : i % 3 === 0 ? shortDate(d.weeks[i]) : "", tip: `Week of ${shortDate(d.weeks[i])}: ${num(v)} reps` }));
+  const gmax = Math.max(1, ...d.groups.map(g => Math.max(g.now, g.before)));
+  const missed = d.groups.filter(g => !g.now).map(g => g.name);
+  const feelTotal = d.feels.reduce((a, x) => a + x.n, 0), hurt = d.feels.find(x => x.f.id === "hurt").n;
+  const started = SKILLS.filter(s => skills[s.id] !== undefined);
+  const wts = P.weighIns ? state.weights : [];
+  return `
+  <section class="hist-top">${progTabs()}</section>
+  <section class="hero prog-hero">
+    <p class="kicker">${esc(P.name)} progress</p>
+    <h1>${esc(headline(d))}</h1>
+    <div class="pfig">
+      <div><b data-count="${d.week}">${d.week}</b><span>of ${P.perWeek} this week</span></div>
+      <div><b data-count="${d.streak}">${d.streak}</b><span>${d.streak === 1 ? "week" : "weeks"} in a row</span></div>
+      <div><b data-count="${d.last28}">${d.last28}</b><span>in 4 weeks</span></div>
+      <div><b data-count="${d.total}">${d.total}</b><span>all time</span></div>
+    </div>
+    ${heatmap(d)}
+    <button class="big share-btn" data-a="share">${SHARE_ICON}Share my progress</button>
+  </section>
+  <section>
+    <h2>Workouts per week</h2>
+    <p class="dim">You hit your goal of ${P.perWeek} in ${hitWeeks} of the last 12 weeks.${d.avgMin ? ` Your last ${Math.min(10, d.list.filter(x => x.end).length)} workouts took ${d.avgMin} minutes on average.` : ""}</p>
+    ${columns(wk, P.perWeek, "", `Workouts per week for 12 weeks. This week ${d.week} of ${P.perWeek}.`)}
+  </section>
+  <section>
+    <h2>Reps per week</h2>
+    <p class="dim"><b class="acc">${num(thisR)}</b> reps this week${change === null ? "" : `, ${change >= 0 ? "up" : "down"} ${Math.abs(change)}% on last week's ${num(lastR)}`}. ${d.secsWeeks[11] ? `Plus ${num(d.secsWeeks[11])} seconds of holds.` : ""}</p>
+    ${columns(reps, 0, "reps", `Reps per week for 12 weeks. This week ${thisR}.`)}
+    <p class="dim small">A week's reps can drop after you move up a ladder step. Harder moves mean fewer reps, and that's progress.</p>
+  </section>
+  <section>
+    <h2>Each muscle group</h2>
+    <p class="dim">Sets in the last 4 weeks, with the 4 weeks before as the thin line.${missed.length ? ` Nothing logged yet for ${esc(missed.join(", "))}.` : ""}</p>
+    <ul class="hbars">${d.groups.map(g => `<li><span>${esc(g.name)}</span><span class="hb"><i style="width:${(g.now / gmax * 100).toFixed(1)}%"></i><em style="width:${(g.before / gmax * 100).toFixed(1)}%"></em></span><b>${g.now}</b></li>`).join("")}</ul>
+  </section>
+  <section>
+    <h2>Each ladder</h2>
+    <p class="dim">Where you are on each ladder, your best set at that step, and your top set each session. A dotted line marks a step change.</p>
+    <div class="lcards">${d.ladders.map(x => {
+      const st = stepOf(x.l.id, x.cur), u = unitWord(x.l.id), n = x.l.steps.length;
+      const gain = x.best && x.first && x.atCur.length > 1 && x.best.top > x.first.top ? ` You started this step at ${x.first.top}.` : "";
+      return `<article class="lcard">
+        <p class="kicker">${esc(x.l.focus)}</p>
+        <h3>${esc(st.n)}</h3>
+        <p class="steps" aria-label="Step ${x.cur + 1} of ${n}">${x.l.steps.map((_, i) => `<i class="${i < x.cur ? "done" : i === x.cur ? "on" : ""}"></i>`).join("")}<span>Step ${x.cur + 1} of ${n}</span></p>
+        ${x.best ? `<p class="best"><b>${esc(x.best.top)} ${u}</b> <span class="dim">is your best set at this step, on ${esc(shortDate(x.best.at))}.${esc(gain)}</span></p>` : `<p class="dim small">${x.runs.length ? "No sets at this step yet." : "Not trained yet."}</p>`}
+        ${spark(x.recent.map(r => r.top), x.marks, `Top set per session for ${x.l.name}, last ${x.recent.length} sessions`)}
+      </article>`;
+    }).join("")}</div>
+    <p class="dim small">You've moved up ${d.climbed} ladder ${d.climbed === 1 ? "step" : "steps"} in total.</p>
+  </section>
+  ${feelTotal ? `<section>
+    <h2>How sets felt</h2>
+    <p class="dim">${feelTotal} sets in the last 4 weeks.${hurt ? ` ${hurt} ${hurt === 1 ? "was" : "were"} logged as Hurt, so go easy on that move, and see a professional if pain stays.` : ""}</p>
+    <div class="feelbar" role="img" aria-label="${esc(d.feels.map(x => `${x.f.label} ${x.n}`).join(", "))}">${d.feels.filter(x => x.n).map(x => `<i class="f-${x.f.id}" style="flex:${x.n}"><span>${esc(x.f.label)} ${x.n}</span></i>`).join("")}</div>
+  </section>` : ""}
+  ${started.length ? `<section>
+    <h2>Skill guides</h2>
+    <ul class="plan">${started.map(s => { const at = skills[s.id], n = s.steps.length; return `<li><span>${esc(s.name)}</span><span class="dim">${at >= n ? "Done" : `Step ${at + 1} of ${n}`}</span><span class="bar skbar" aria-hidden="true"><i style="width:${Math.round(Math.min(at, n) / n * 100)}%"></i></span></li>`; }).join("")}</ul>
+  </section>` : ""}
+  ${P.weighIns ? `<section>
+    <h2>Bodyweight</h2>
+    ${wts.length >= 2 ? `<p class="dim">${esc(wts[0].kg)} kg on ${esc(shortDate(new Date(wts[0].date + "T12:00")))} to <b class="acc">${esc(wts[wts.length - 1].kg)} kg</b> on ${esc(shortDate(new Date(wts[wts.length - 1].date + "T12:00")))}.</p>${spark(wts.slice(-26).map(w => +w.kg), [], "Bodyweight over time")}` : `<p class="dim">${wts.length ? "One weigh-in so far." : "No weigh-ins yet."} Weigh in once a week on Today and a line shows here.</p>`}
+  </section>` : ""}
+  <p class="dim small center">Worked out from the ${esc(P.name)} plan's workouts on this phone.</p>`;
 }
 
 function renderMoves() {
@@ -450,21 +618,21 @@ function renderMore() {
     <button class="danger-btn" data-a="reset">Delete all ${esc(P.name)} workouts${P.weighIns ? " and weights" : ""}</button>
   </section>
   ${safety()}
-  <p class="dim small center">Gym buddy version 4 · ${esc(P.name)} plan · data stays on this device</p>`;
+  <p class="dim small center">Gym buddy version 5 · ${esc(P.name)} plan · data stays on this device</p>`;
 }
 
 function render() {
   const main = $("#main");
   const inWorkout = !!state.active;
   document.body.classList.toggle("working", inWorkout);
-  const key = inWorkout && view === "today" ? "workout" : view + (openSkill ? "/" + openSkill : "");
+  const key = inWorkout && view === "today" ? "workout" : view + (openSkill ? "/" + openSkill : "") + (view === "progress" ? "/" + progTab : "");
   const entering = key !== lastKey; lastKey = key;
   main.classList.remove("enter");
   main.innerHTML = (canSave ? "" : `<p class="banner">This preview can't save between visits. The installed app on your phone keeps everything.</p>`) +
-    (inWorkout && view === "today" ? renderWorkout() : { today: renderToday, history: renderHistory, moves: renderMoves, skills: openSkill ? renderSkill : renderSkills, more: renderMore }[view]());
+    (inWorkout && view === "today" ? renderWorkout() : { today: renderToday, progress: () => progTab === "history" ? renderHistory() : renderProgress(), moves: renderMoves, skills: openSkill ? renderSkill : renderSkills, more: renderMore }[view]());
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.v === view));
   $("nav").style.setProperty("--i", views.indexOf(view));
-  if (entering) { void main.offsetWidth; main.classList.add("enter"); if (key === "today") countUp(); }
+  if (entering) { void main.offsetWidth; main.classList.add("enter"); if (key === "today" || key === "progress/dash") countUp(); }
   justLogged = null;
   Demo.run();
   $("#nav-today").textContent = inWorkout ? "Workout" : "Today";
